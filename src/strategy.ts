@@ -191,6 +191,11 @@ export function addRule(
     assetB: Num;
     committedB: Num;
     tail: Uint8Array;
+    /**
+     * The loan of an old `Folks` strategy (its sid). 1.1.3 reads `fl`+sid when a rule is added to one, so name it;
+     * harmless on 1.1.2. Since 0.7.0.
+     */
+    loan?: Num | undefined;
   },
 ): Transaction {
   const p = BigInt(ctx.passport);
@@ -212,6 +217,7 @@ export function addRule(
         cm(p, a.assetA),
         cm(p, a.assetB),
         cm(p, 0),
+        ...(a.loan === undefined ? [] : [{ appIndex: p, name: boxName(BOX.loan, a.loan) }]),
       ],
       assets: assetRefs(a.assetA, a.assetB),
     },

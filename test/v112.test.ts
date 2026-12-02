@@ -29,8 +29,8 @@ const empties = (t: algosdk.Transaction) => boxesOf(t).filter((b) => b.name.leng
 const args = (t: algosdk.Transaction) => (t.applicationCall?.appArgs ?? []).map(hex);
 const FUTURE = 4_102_444_800n; // 2100-01-01
 
-test('bundling v1.1.2 switched the read-budget padding on', () => {
-  assert.equal(MAX_PROGRAM_OVERFLOW, 2_400, '10,588 + 4 - 8,192');
+test('the largest bundled build sets the read-budget padding (1.1.3 since 0.7.0)', () => {
+  assert.equal(MAX_PROGRAM_OVERFLOW, 4_089, '12,277 + 4 - 8,192');
 });
 
 // ── setGasAsset ─────────────────────────────────────────────────────────────
@@ -70,7 +70,7 @@ test('setProfit none: deletes the routing, naming the header and the sp box', ()
   const t = strategy.setProfit(ctx, { sid: 7, kind: 'none' });
   assert.deepEqual(args(t).slice(1), [u64hex(7n), u64hex(0n), u64hex(0n), u64hex(0n), u64hex(0n)]);
   assert.deepEqual(realNames(t), [S(7), SP(7)].sort());
-  assert.equal(empties(t), 0, 'two real boxes already meet the budget');
+  assert.equal(empties(t), 1, 'two real boxes leave 3,840 B, short of 1.1.3\'s 4,089 B');
 });
 
 test('setProfit to the owner: rate in bps, and cm+0 for the free-balance check', () => {

@@ -10,7 +10,7 @@
  *   gfill  sid ruleId cellSide outDelta  fee    refund          grid
  *   bfill  sid ruleId side     spend     outRes fee             balancer
  *   pfill  sid ruleId spend    refund    recipient (32 B)        pay        v1.1.2
- *   lfill  sid ruleId op       used      refund                  folks loan v1.1.2
+ *   lfill  sid ruleId op       used      refund   (loanId 1.1.3)  folks loan v1.1.2
  *
  * A grid's third field is a SIDE and a schedule's is an AMOUNT. Read one as the
  * other and you get a fill of 0 or 1 units that renders perfectly. `bfill` is
@@ -71,7 +71,13 @@ export const EVENT_LAYOUT: Readonly<Record<string, EventLayout | readonly EventL
   // v1.1.2: a recurring payment's fill names who was paid
   pfill: ['sid', 'ruleId', 'spend', 'refund', { addr: 'recipient' }],
   // v1.1.2: a Folks loan operation. `op` is 0 deposit, 1 withdraw, 2 borrow, 3 repay.
-  lfill: ['sid', 'ruleId', 'op', 'used', 'refund'],
+  // v1.1.3 appends the loan id (a lending rule may sit in any strategy); the first five fields are unchanged.
+  lfill: [
+    ['sid', 'ruleId', 'op', 'used', 'refund'],
+    ['sid', 'ruleId', 'op', 'used', 'refund', 'loanId'],
+  ],
+  // v1.1.3: an owner-signed `folks_do` — not a keeper fill, no fee, no refund.
+  lself: ['loanId', 'op', 'used'],
   // v1.1.2: `verify_fill` settled a fill — issued inside the fill group by the
   // keeper or counterparty, relayed like a fill, but a verification, not one.
   ovfy: ['sid', 'ruleId', 'refund'],
@@ -87,17 +93,24 @@ export const EVENT_LAYOUT: Readonly<Record<string, EventLayout | readonly EventL
   sbudget: ['sid', 'amount'],
   srestore: ['sid'],
   // v1.1.2: profit routing. Cleared logs `destKind` 0 and nothing else; set
-  // logs the whole routing. `dest` 1 owner, 2 reserve, 3 gas; `mode` 0 rate, 1 fixed.
+  // logs the whole routing. `dest` 1 owner, 2 reserve, 3 gas, 4 one rule (v1.1.3 `set_profit_rule`, which
+  // logs the destination strategy but not the rule); `mode` 0 rate, 1 fixed.
   sprofit: [
     ['sid', 'destKind'],
     ['sid', 'destKind', 'mode', 'value', 'destSid'],
   ],
-  // v1.1.2: a skim applied on a fill. `sent` is 1 when it left free balance, 0
-  // when it was skipped (owner not opted in, reserve asset mismatch).
+  // v1.1.2: a skim applied on a fill. `sent` is 1 when it left free balance, 0 when it was skipped (owner not
+  // opted in, reserve asset mismatch, and since v1.1.3 a destination that is gone: the skim stays put).
   skim: ['sid', 'ruleId', 'asset', 'amount', 'dest', 'sent'],
-  // v1.1.2: Folks loan lifecycle. The escrow sits BETWEEN the two u64s.
-  lopen: ['sid', { addr: 'escrow' }, 'loanApp'],
-  lclose: ['sid'],
+  // Folks loan lifecycle. The escrow sits BETWEEN the two u64s. The first field is the LOAN id since v1.1.3
+  // and was the sid in v1.1.2 — the same number for an old loan, whose loan id is its strategy id. Decoded as
+  // `loanId` since 0.7.0 (0.6 called it `sid`).
+  lopen: ['loanId', { addr: 'escrow' }, 'loanApp'],
+  lclose: ['loanId'],
+  // v1.1.3: lending rules. `ruleId` has bit 63 set.
+  lrule: ['sid', 'ruleId', 'loanId'],
+  lmove: ['sid', 'ruleId', 'newSid', 'newRuleId'],
+  lroute: ['sid', 'ruleId', 'destKind'],
   // balances and positions. `lock` carries the NEW TOTAL, not the delta, and is
   // logged by both lock and unlock — the amount that moved is not in the event.
   lock: ['asset', 'locked'],

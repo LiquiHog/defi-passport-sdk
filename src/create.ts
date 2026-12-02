@@ -32,6 +32,24 @@ import { extraPagesFor, padBoxes, programBytes, programFee } from './pages.js';
 import { MAX_PROGRAM_OVERFLOW } from './programs.js';
 import type { AppSchema, Group, Num } from './types.js';
 import { arc2 } from './note.js';
+import { setDirectory, syncContracts } from './manage.js';
+
+/**
+ * A directory to adopt in the same signature as a link or an upgrade: `set_directory` + `sync_contracts`
+ * appended after the pair. The ids MUST be the ones that directory publishes (`directory.resolve`) — see
+ * `manage.switchDirectory`. Since 0.7.0.
+ */
+export interface DirectoryAdoption {
+  directory: Num;
+  router: Num;
+  budget: Num;
+}
+
+function withDirectory(pair: Transaction[], owner: string, registry: Num, passport: Num, params: SuggestedParams, d?: DirectoryAdoption): Group {
+  if (!d) return assignGroupID(pair);
+  const ctx = { algod: undefined as never, registry, passport, owner, params };
+  return assignGroupID([...pair, setDirectory(ctx, d.directory), syncContracts(ctx, d)]);
+}
 
 /** algosdk computes a per-byte fee unless told otherwise. */
 export function flat(params: SuggestedParams, fee: number): SuggestedParams {
@@ -169,6 +187,8 @@ export function linkGroup(a: {
    */
   line: Num;
   params: SuggestedParams;
+  /** Also adopt this directory: `[confirm_version, link_passport, set_directory, sync_contracts]`. */
+  directory?: DirectoryAdoption | undefined;
 }): Group {
   const registry = BigInt(a.registry);
   const passport = BigInt(a.passport);
@@ -202,7 +222,7 @@ export function linkGroup(a: {
     ),
   });
 
-  return assignGroupID([confirm, link]);
+  return withDirectory([confirm, link], a.owner, a.registry, a.passport, a.params, a.directory);
 }
 
 /**
@@ -247,6 +267,12 @@ export function upgradeGroup(a: {
    * every passport was created with; pass the real value once read.
    */
   schema?: AppSchema | undefined;
+  /**
+   * Also adopt this directory: `[update, verify_update, set_directory, sync_contracts]`. The update stays first
+   * and `verify_update` right after it, as both contracts check. An update never re-runs `__init__`, so this
+   * is how an upgraded passport moves router. Since 0.7.0.
+   */
+  directory?: DirectoryAdoption | undefined;
 }): Group {
   const registry = BigInt(a.registry);
   const bytes = programBytes({ approval: a.approvalProgram, clear: a.clearProgram });
@@ -296,6 +322,6 @@ export function upgradeGroup(a: {
       MAX_PROGRAM_OVERFLOW,
     ),
   });
-  return assignGroupID([update, verify]);
+  return withDirectory([update, verify], a.owner, a.registry, a.passport, a.params, a.directory);
 }
 

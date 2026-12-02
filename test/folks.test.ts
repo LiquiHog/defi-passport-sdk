@@ -133,9 +133,9 @@ test('a Folks rule commits assetA only and names both legs\' ledgers', () => {
 // ── open_loan ───────────────────────────────────────────────────────────────
 
 test('openLoan: selector, args, escrow in accounts, loan app in apps, fee 3000', () => {
-  const t = folks.openLoan(ctx, { sid: 7, escrow: ESCROW, loanApp: GENERAL });
+  const t = folks.openLoanV112(ctx, { sid: 7, escrow: ESCROW, loanApp: GENERAL });
   const a = args(t);
-  assert.equal(a[0], hex(abi.PASSPORT.open_loan.getSelector()));
+  assert.equal(a[0], hex(abi.PASSPORT.open_loan_v112.getSelector()));
   assert.equal(a[1], u64hex(7));
   assert.equal(a[2], hex(algosdk.decodeAddress(ESCROW).publicKey));
   assert.equal(a[3], u64hex(GENERAL));
@@ -147,17 +147,17 @@ test('openLoan: selector, args, escrow in accounts, loan app in apps, fee 3000',
 test('openLoan names THREE boxes — s, fl and cm+0 — not the two in the brief', () => {
   // The contract calls _free_ok(0) after creating the loan box, and reading an
   // unnamed box is a hard error. Three real boxes meet the budget; no empties.
-  const t = folks.openLoan(ctx, { sid: 7, escrow: ESCROW, loanApp: GENERAL });
+  const t = folks.openLoanV112(ctx, { sid: 7, escrow: ESCROW, loanApp: GENERAL });
   assert.deepEqual(realNames(t), [S(7), FL(7), CM(0)].sort());
   assert.equal(empties(t), 0);
   assert.doesNotThrow(() => algosdk.encodeUnsignedTransaction(t));
 });
 
 test('openLoan refuses a loan app the contract does not accept, naming the six it does', () => {
-  assert.throws(() => folks.openLoan(ctx, { sid: 7, escrow: ESCROW, loanApp: 9_999_999 }), /not one the contract accepts/);
+  assert.throws(() => folks.openLoanV112(ctx, { sid: 7, escrow: ESCROW, loanApp: 9_999_999 }), /not one the contract accepts/);
   assert.equal(FOLKS_LOAN_APPS.length, 6);
   for (const app of FOLKS_LOAN_APPS) {
-    assert.doesNotThrow(() => folks.openLoan(ctx, { sid: 7, escrow: ESCROW, loanApp: app }), String(app));
+    assert.doesNotThrow(() => folks.openLoanV112(ctx, { sid: 7, escrow: ESCROW, loanApp: app }), String(app));
   }
 });
 
@@ -167,7 +167,7 @@ test('folksClose: s and fl, escrow and loan app referenced, fee 6000', () => {
   const t = folks.folksClose(ctx, { sid: 7, escrow: ESCROW, loanApp: GENERAL });
   assert.equal(args(t)[0], hex(abi.PASSPORT.folks_close.getSelector()));
   assert.deepEqual(realNames(t), [S(7), FL(7)].sort());
-  assert.equal(empties(t), 0, 'two real boxes already meet the budget');
+  assert.equal(empties(t), 1, '1.1.3 bundled: two real boxes leave 3,840 B, short of the 4,089 B overflow');
   assert.deepEqual((t.applicationCall?.accounts ?? []).map(String), [ESCROW]);
   assert.deepEqual((t.applicationCall?.foreignApps ?? []).map(Number), [GENERAL]);
   assert.equal(Number(t.fee), FOLKS_CLOSE_FEE);

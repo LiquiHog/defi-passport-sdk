@@ -27,16 +27,16 @@ const hex = (b: Uint8Array): string =>
 const OLD = ['restricted@1.0.0', 'full@1.1.0'] as const;
 const NEW = ['restricted@1.0.1', 'full@1.1.1'] as const;
 // The beta line's next build. Full only — there is no restricted build on it.
-const NEXT = ['full@1.1.2'] as const;
+const NEXT = ['full@1.1.2', 'full@1.1.3'] as const;
 
-test('all five builds are bundled: both tiers in both eras, plus the beta line\'s next', () => {
-  assert.equal(ALL_BUILDS.length, 5);
+test('all six builds are bundled: both tiers in both eras, plus the beta line\'s next two', () => {
+  assert.equal(ALL_BUILDS.length, 6);
   for (const label of [...OLD, ...NEW, ...NEXT]) {
     assert.ok(BUILDS[label], `${label} must stay bundled`);
   }
   assert.deepEqual(
     ALL_BUILDS.map((b) => b.tier).sort(),
-    ['full', 'full', 'full', 'restricted', 'restricted'],
+    ['full', 'full', 'full', 'full', 'restricted', 'restricted'],
   );
 });
 
@@ -96,9 +96,9 @@ test('ruleTypes is derived from the asserts each build carries, so it cannot dri
   }
 });
 
-test('the five builds are five distinct programs', () => {
+test('the six builds are six distinct programs', () => {
   const hashes = new Set(ALL_BUILDS.map((b) => b.pageHash));
-  assert.equal(hashes.size, 5, 'two builds sharing a page hash means a generation mistake');
+  assert.equal(hashes.size, 6, 'two builds sharing a page hash means a generation mistake');
 });
 
 test('an explicit build resolves pc 621 to that era, and never hedges', () => {

@@ -143,12 +143,12 @@ test('with an oversized build bundled: no-box calls carry two empty references',
   }
 });
 
-test('with an oversized build bundled: one-box calls carry one empty, two-box calls none', untilOversized, () => {
-  // At 2,048 a reference a 2,400-byte draw takes two references, however they
-  // are made up — so a call already naming two real boxes pads nothing.
-  assert.equal(empties(manage.optIn(ctx, 10)).length, 1);
-  assert.equal(empties(manage.withdraw(ctx, { asset: 10, amount: 1n })).length, 1);
-  assert.equal(empties(manage.lock(ctx, { asset: 10, amount: 1n })).length, 0);
+test('with an oversized build bundled: one-box calls carry two empties, two-box calls one', untilOversized, () => {
+  // With 1.1.3 bundled the draw is 4,089 B. Each real box costs its 128 B read, so one real box needs two
+  // empties, two real boxes (3,840 B left) still need one, three need none.
+  assert.equal(empties(manage.optIn(ctx, 10)).length, 2);
+  assert.equal(empties(manage.withdraw(ctx, { asset: 10, amount: 1n })).length, 2);
+  assert.equal(empties(manage.lock(ctx, { asset: 10, amount: 1n })).length, 0, "three real boxes (p, cm+asset, cm+0) cover it");
 });
 
 test('with an oversized build bundled: a swap with one real box pads and still encodes', untilOversized, () => {

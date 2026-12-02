@@ -45,6 +45,8 @@ export * as strategy from './strategy.js';
 // Folks lending from the owner's side: escrow provisioning, open_loan,
 // folks_close, and the per-op rule prelude proven on mainnet.
 export * as folks from './folks.js';
+// v1.1.3 lending accounts: loans as records, lending rules in any strategy, owner folks_do.
+export * as lending from './lending.js';
 export * as manage from './manage.js';
 export * as teardown from './teardown.js';
 export * as programs from './programs.js';

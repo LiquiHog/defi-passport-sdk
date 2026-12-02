@@ -130,7 +130,8 @@ function assertLoanApp(loanApp: Num): void {
  * `cm`+0 for the free-balance check that follows. A second open on the same
  * strategy is refused as "loan already open".
  */
-export function openLoan(
+/** v1.1.2 ONLY (`open_loan(uint64,address,uint64)void`, removed in 1.1.3). For 1.1.3 use `lending.openLoan`. Renamed from `openLoan` in 0.7.0. */
+export function openLoanV112(
   ctx: PassportCtx,
   a: { sid: Num; escrow: string; loanApp: Num },
 ): Transaction {
@@ -141,7 +142,7 @@ export function openLoan(
     sender: ctx.owner,
     suggestedParams: flat(ctx.params, OPEN_LOAN_FEE),
     appIndex: p,
-    appArgs: [PASSPORT.open_loan.getSelector(), u64(a.sid), decodeAddress(a.escrow).publicKey, u64(a.loanApp)],
+    appArgs: [PASSPORT.open_loan_v112.getSelector(), u64(a.sid), decodeAddress(a.escrow).publicKey, u64(a.loanApp)],
     accounts: [a.escrow],
     foreignApps: [Number(a.loanApp)],
     boxes: padBoxes(
@@ -170,21 +171,25 @@ export function openLoan(
  */
 export function folksClose(
   ctx: PassportCtx,
-  a: { sid: Num; escrow: string; loanApp: Num },
+  // `loanId` since 0.7.0: on 1.1.3 the argument is a loan id. A 1.1.2 loan's id is its strategy id, so the
+  // old `sid` still works and means the same number.
+  a: ({ loanId: Num } | { sid: Num }) & { escrow: string; loanApp: Num },
 ): Transaction {
   const p = BigInt(ctx.passport);
+  const id = 'loanId' in a ? a.loanId : a.sid;
   return makeApplicationNoOpTxnFromObject({
-    note: arc2('folks_close', { sid: a.sid }),
+    note: arc2('folks_close', { loan: id }),
     sender: ctx.owner,
     suggestedParams: flat(ctx.params, FOLKS_CLOSE_FEE),
     appIndex: p,
-    appArgs: [PASSPORT.folks_close.getSelector(), u64(a.sid)],
+    appArgs: [PASSPORT.folks_close.getSelector(), u64(id)],
     accounts: [a.escrow],
     foreignApps: [Number(a.loanApp)],
     boxes: padBoxes(
       [
-        { appIndex: p, name: boxName(BOX.strategy, a.sid) },
-        { appIndex: p, name: boxName(BOX.loan, a.sid) },
+        // 1.1.2 reads the header if it exists; 1.1.3 never does. Naming an absent box costs nothing.
+        { appIndex: p, name: boxName(BOX.strategy, id) },
+        { appIndex: p, name: boxName(BOX.loan, id) },
       ],
       MAX_PROGRAM_OVERFLOW,
     ),
@@ -227,5 +232,7 @@ export function folksRule(ctx: PassportCtx, s: FolksRuleSpec): Transaction {
     assetB: fAsset,
     committedB: 0,
     tail: folksTail(s),
+    // the strategy's own loan: 1.1.3 checks `fl`+sid on an old Folks strategy
+    loan: s.sid,
   });
 }

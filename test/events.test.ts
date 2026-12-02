@@ -61,7 +61,7 @@ test('every layout round-trips: build the contract\'s bytes, decode them back', 
       checked++;
     }
   }
-  assert.equal(checked, 27, 'twenty-six tags, one of them with two layouts');
+  assert.equal(checked, 32, 'thirty tags (five new in 1.1.3), two of them with two layouts');
 });
 
 // ── the nine v1.1.2 tags, byte for byte from the emit sites ──────────────────
@@ -105,7 +105,7 @@ test('skim is SIX u64s, not the three the brief described', () => {
 test('lopen puts the escrow BETWEEN the two u64s, not after them', () => {
   // Same 48-byte length as the brief's order, so only the field values tell.
   const ev = decodeEvent(emit('lopen', u64(7), addrBytes(), u64(971388781)))!;
-  assert.deepEqual(ev.fields, { sid: 7n, loanApp: 971388781n });
+  assert.deepEqual(ev.fields, { loanId: 7n, loanApp: 971388781n });
   assert.deepEqual(ev.addresses, { escrow: ADDR });
   // The brief's order, decoded with this layout, would mangle both integers —
   // which is what makes an address-in-the-middle layout worth asserting.
@@ -117,7 +117,20 @@ test('gasa, srestore, lclose: one u64 each', () => {
   assert.deepEqual(decodeEvent(emit('gasa', u64(31566704)))!.fields, { asset: 31566704n });
   assert.deepEqual(decodeEvent(emit('gasa', u64(0)))!.fields, { asset: 0n }, 'cleared election');
   assert.deepEqual(decodeEvent(emit('srestore', u64(7)))!.fields, { sid: 7n });
-  assert.deepEqual(decodeEvent(emit('lclose', u64(7)))!.fields, { sid: 7n });
+  assert.deepEqual(decodeEvent(emit('lclose', u64(7)))!.fields, { loanId: 7n });
+});
+
+test('1.1.3 lending events: lfill gains the loan id, and the four new tags', () => {
+  const LEND = 1n << 63n;
+  const old = decodeEvent(emit('lfill', u64(7), u64(0), u64(2), u64(500), u64(3000)))!;
+  assert.deepEqual(old.fields, { sid: 7n, ruleId: 0n, op: 2n, used: 500n, refund: 3000n }, '1.1.2 shape still decodes');
+  const lf = decodeEvent(emit('lfill', u64(7), u64(LEND), u64(2), u64(500), u64(3000), u64(9)))!;
+  assert.equal(lf.fields.loanId, 9n);
+  assert.equal(lf.ruleType, old.ruleType);
+  assert.deepEqual(decodeEvent(emit('lself', u64(9), u64(3), u64(1234)))!.fields, { loanId: 9n, op: 3n, used: 1234n });
+  assert.deepEqual(decodeEvent(emit('lrule', u64(7), u64(LEND + 1n), u64(9)))!.fields, { sid: 7n, ruleId: LEND + 1n, loanId: 9n });
+  assert.deepEqual(decodeEvent(emit('lmove', u64(7), u64(LEND), u64(8), u64(LEND + 2n)))!.fields, { sid: 7n, ruleId: LEND, newSid: 8n, newRuleId: LEND + 2n });
+  assert.deepEqual(decodeEvent(emit('lroute', u64(7), u64(LEND), u64(4)))!.fields, { sid: 7n, ruleId: LEND, destKind: 4n });
 });
 
 // ── the decoder's rules ──────────────────────────────────────────────────────

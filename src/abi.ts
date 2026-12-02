@@ -44,10 +44,21 @@ export const PASSPORT = {
   // v1.1.2 — ABI only. Folks strategies do not ship at launch; verify_fill is
   // issued inside a fill group by the keeper or counterparty; restore_strategy
   // is an operator recovery path. None has an owner builder here yet.
-  open_loan: m('open_loan(uint64,address,uint64)void'),
+  // `folks_close` keeps its selector; from 1.1.3 its argument is a LOAN id (equal to the sid for a 1.1.2 loan).
   folks_close: m('folks_close(uint64)void'),
   verify_fill: m('verify_fill(uint64,uint64)void'),
+  // v1.1.2 ONLY — removed in 1.1.3. Choose by build (`programs.buildForVersion`), never globally: a 1.1.2
+  // passport keeps these until its owner upgrades.
+  open_loan_v112: m('open_loan(uint64,address,uint64)void'),
   restore_strategy: m('restore_strategy(uint64)void'),
+  // v1.1.3 — lending accounts. A loan is its own record (`fl`+loan_id, id from `order_count`), and lending
+  // rules (rule id ≥ 2^63) live in any strategy.
+  open_loan: m('open_loan(address,uint64)uint64'),
+  add_lend_rule: m('add_lend_rule(uint64,uint64,uint64,uint64,uint64,uint64,byte[])uint64'),
+  move_rule: m('move_rule(uint64,uint64,uint64)uint64'),
+  set_rule_route: m('set_rule_route(uint64,uint64,uint64,uint64,uint64,uint64,uint64)void'),
+  folks_do: m('folks_do(uint64,uint64,uint64,uint64,uint64,uint64,byte[])uint64'),
+  set_profit_rule: m('set_profit_rule(uint64,uint64,uint64,uint64,uint64)void'),
   // owner-driven swap, and the keeper's entry point
   swap: m('swap(uint64,uint64,uint64,uint64,byte[])uint64'),
   ping: m('ping()void'),
