@@ -32,6 +32,8 @@ import { BOX, FolksOp } from './constants.js';
 import { flat } from './create.js';
 import { abiBytes, boxName, concat, u64 } from './encode.js';
 import { arc2 } from './note.js';
+import { boxRefsNeeded } from './pages.js';
+import { MAX_PROGRAM_OVERFLOW } from './programs.js';
 import type { Group, Num, PassportCtx } from './types.js';
 
 /** Folks Finance V2 mainnet: pool manager, oracle adapter, the two oracles, and the reserve that takes repay interest. */
@@ -131,7 +133,8 @@ export function folksDoGroup(ctx: PassportCtx, a: {
     appArgs: [PASSPORT.folks_do.getSelector(), u64(a.loanId), u64(a.op), u64(a.pool), u64(a.assetA), u64(a.assetB), u64(a.spend), abiBytes(a.blob)],
     foreignApps: [BigInt(a.pool), BigInt(a.loanApp)],
     boxes: [{ appIndex: p, name: boxName(BOX.loan, a.loanId) }, { appIndex: p, name: boxName(BOX.committed, a.assetA) },
-      ...Array.from({ length: Math.min(4, a.pad ?? 0) }, () => ({ appIndex: 0n, name: new Uint8Array() }))],
+      // read budget for the largest bundled program, like every other builder (1.1.3 alone draws 4,089 B over the cap)
+      ...Array.from({ length: Math.min(4, a.pad ?? Math.max(0, boxRefsNeeded(MAX_PROGRAM_OVERFLOW, 2) - 2)) }, () => ({ appIndex: 0n, name: new Uint8Array() }))],
   });
   const appIds = [...new Set([BigInt(a.pool), BigInt(a.loanApp), ...(a.apps ?? []).map(BigInt)])];
   const items: ['app' | 'asset', bigint][] = [...appIds.map((x) => ['app', x] as ['app', bigint]), ...[...new Set([BigInt(a.assetA), BigInt(a.assetB), ...(a.assets ?? []).map(BigInt)])].map((x) => ['asset', x] as ['asset', bigint])];
