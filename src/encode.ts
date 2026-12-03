@@ -94,7 +94,11 @@ export function schedTail(o: {
 }
 
 /**
- * A balancer rule. 112 bytes.
+ * A balancer rule. 112 bytes on 1.x; 128 bytes on 2.x (`wide`), which appends the lowest-buy price (C2).
+ *
+ * V2 REFUSES A 112 B TAIL ("bad balancer tail"), so pass `wide: true` for every 2.x passport, even with no lowest
+ * buy (it is then sent as 0/0). `lowestBuy` is the most-defensive buy price, in quote per base like `buyNum/buyDen`;
+ * it must be below the buy ceiling ("buy floor must be below ceiling").
  *
  * BOTH PRICE BOUNDS ARE MANDATORY and are checked at CREATION, not just at
  * crank: `_validate` refuses a rule missing either, so a bound-less rule cannot
@@ -128,8 +132,19 @@ export function balTail(o: {
   boundsExpire: Num;
   virtAsset?: Num;
   virtLeg?: Num;
+  /** 2.x: send the 128 B tail. */
+  wide?: boolean;
+  /** 2.x only: the lowest price the rule will buy at, quote per base. Absent = no floor (0/0). */
+  lowestBuy?: { num: Num; den: Num } | undefined;
 }): Uint8Array {
-  return concat(
+  if (o.lowestBuy && !o.wide) throw new RangeError('a lowest buy price needs the 2.x (128 B) balancer tail');
+  const lo = o.lowestBuy ? { num: BigInt(o.lowestBuy.num), den: BigInt(o.lowestBuy.den) } : { num: 0n, den: 0n };
+  if (o.lowestBuy) {
+    if (lo.num <= 0n || lo.den <= 0n) throw new RangeError('the lowest buy price needs a positive numerator and denominator');
+    // lo/loDen < buy/buyDen, cross-multiplied
+    if (lo.num * BigInt(o.buyDen) >= BigInt(o.buyNum) * lo.den) throw new RangeError('the lowest buy price must be below the buy ceiling');
+  }
+  const base = concat(
     u64(o.target),
     u64(o.bandBps),
     u64(o.sellFloor ?? 0), // OPTIONAL absolute position-value floor
@@ -145,6 +160,7 @@ export function balTail(o: {
     u64(0), // 96  n_anchors — reserved, must be 0
     u64(o.boundsExpire), // 104  mandatory; see boundsExpiry()
   );
+  return o.wide ? concat(base, u64(lo.num), u64(lo.den)) : base; // 112 lo_num, 120 lo_den (2.x)
 }
 
 /**

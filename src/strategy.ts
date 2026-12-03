@@ -224,6 +224,23 @@ export function addRule(
   );
 }
 
+/**
+ * 2.x (C3): `add_rule`, `add_lend_rule` and `move_rule` refuse a rule that could never be refunded ("strategy has no
+ * refund budget" / "no gas reserve locked"), and to check they read the gas reserve: box `p`+0, and the elected gas
+ * asset's `p` box when that is the reserve. `add_rule` already names up to eight references, so these ride on an owner
+ * `ping` in the same group (a box named anywhere in a group serves every member).
+ *
+ * Order the group fund → `lock(0, x)` → `open_strategy` → `add_rule`, with this ping anywhere in it. Since 0.8.0.
+ */
+export function refundReserveRefs(ctx: PassportCtx, gasAsset?: Num | undefined): Transaction {
+  const p = BigInt(ctx.passport);
+  const assets = [0n, ...(gasAsset !== undefined && BigInt(gasAsset) !== 0n ? [BigInt(gasAsset)] : [])];
+  return call(ctx, PASSPORT.ping, [], {
+    boxes: assets.map((a) => ({ appIndex: p, name: boxName(BOX.position, a) })),
+    pad: false,
+  });
+}
+
 /** Rewrite a rule's CONFIG. The runtime window is spliced back in for you. */
 export function updateRule(
   ctx: PassportCtx,

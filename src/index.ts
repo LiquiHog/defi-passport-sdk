@@ -47,6 +47,10 @@ export * as strategy from './strategy.js';
 export * as folks from './folks.js';
 // v1.1.3 lending accounts: loans as records, lending rules in any strategy, owner folks_do.
 export * as lending from './lending.js';
+// v2.0 creation on the v2 registry: the off-curve retry, two signed variants, per-byte fees.
+export * as v2 from './v2.js';
+// v2.0 keeper permissions (gas top-up, loan rescue, router auto-update) and the HOG stake.
+export * as keeperPolicy from './keeper-policy.js';
 export * as manage from './manage.js';
 export * as teardown from './teardown.js';
 export * as programs from './programs.js';
