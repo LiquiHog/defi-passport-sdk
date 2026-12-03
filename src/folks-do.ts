@@ -155,6 +155,12 @@ export function folksDoGroup(ctx: PassportCtx, a: {
   return [...pings, call];
 }
 
+/**
+ * Pooled fees `folks_do` needs, measured on chain (1.1.3, 3 Dec): a repay 12,000 µALGO (8,000 was refused "group fee
+ * too small" inside the loan app), a full withdraw with its price refresh 16,000.
+ */
+export const FOLKS_DO_FEE = { repay: 12_000, withdraw: 16_000 } as const;
+
 /** The apps a repay / withdraw blob touches besides the pool and loan app (for `folksDoGroup`'s `apps`). */
 export const REPAY_APPS: readonly bigint[] = [FOLKS.PM];
 export const WITHDRAW_APPS: readonly bigint[] = [FOLKS.PM, FOLKS.ADAPTER, FOLKS.O0, FOLKS.O1];
