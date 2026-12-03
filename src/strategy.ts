@@ -470,5 +470,8 @@ export function closeStrategyGroup(
       }),
     );
   }
+  // The pings carry no fee of their own, so the close pays for them: one per ping on top of its own 2,000. A busy
+  // strategy needs two or more pings, and a flat 2,000 was refused as "txgroup with 2mA fees is less than 3mA".
+  txns[0]!.fee = BigInt(2000 + 1000 * (txns.length - 1));
   return txns.length > 1 ? assignGroupID(txns) : txns;
 }
