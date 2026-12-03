@@ -51,6 +51,8 @@ export * as lending from './lending.js';
 export * as v2 from './v2.js';
 // v2.0 keeper permissions (gas top-up, loan rescue, router auto-update) and the HOG stake.
 export * as keeperPolicy from './keeper-policy.js';
+// Owner-signed Folks operations (folks_do): unwinding a loan without the keeper.
+export * as folksDo from './folks-do.js';
 export * as manage from './manage.js';
 export * as teardown from './teardown.js';
 export * as programs from './programs.js';
