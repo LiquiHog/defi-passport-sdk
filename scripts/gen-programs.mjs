@@ -107,12 +107,22 @@ function ruleTypesOf(assertMessages) {
   return types;
 }
 
-/** `v1.0.1-public-6895.arc56.json` -> { label, tier }. */
+/**
+ * `v1.0.1-public-6895.arc56.json` -> { label, tier, registry }.
+ *
+ * 1.x builds use `public|restricted|full` and install through the v1 registry. 2.x builds use `stable|beta`
+ * and install through the v2 registry, a separate app; the major decides which. Both kinds stay bundled,
+ * because v1 passports stay live on the v1 registry after v2 opens.
+ */
 function labelFor(file) {
-  const m = /^v(\d+\.\d+\.\d+)-(public|restricted|full)-/.exec(path.basename(file));
+  const m = /^v(\d+)\.(\d+)\.(\d+)-(public|restricted|full|stable|beta)-/.exec(path.basename(file));
   if (!m) throw new Error(`cannot read a version and tier from ${file}`);
-  const tier = m[2] === 'public' ? 'restricted' : m[2];
-  return { label: `${tier}@${m[1]}`, tier };
+  const tier = m[4] === 'public' ? 'restricted' : m[4];
+  const registry = Number(m[1]) >= 2 ? 'v2' : 'v1';
+  if ((registry === 'v2') !== (tier === 'stable' || tier === 'beta')) {
+    throw new Error(`${file}: tier ${tier} does not belong to the ${registry} registry`);
+  }
+  return { label: `${tier}@${m[1]}.${m[2]}.${m[3]}`, tier, registry };
 }
 
 function extract(file) {
@@ -271,8 +281,13 @@ ${typesListing}
  */
 
 export interface GeneratedBuild {
-  /** Which tier this program serves. The public tier gets \`restricted\`. */
-  readonly tier: 'restricted' | 'full';
+  /**
+   * Which tier this program serves. 1.x: \`restricted\` (the public tier) or \`full\`. 2.x: \`stable\` or
+   * \`beta\`, which stay byte-identical until a beta feature lands.
+   */
+  readonly tier: 'restricted' | 'full' | 'stable' | 'beta';
+  /** The registry that approves and installs it: 1.x through the v1 registry, 2.x through the v2 one. */
+  readonly registry: 'v1' | 'v2';
   /**
    * The rule types this build's \`open_strategy\` accepts, derived by the
    * generator from the build's own assert map. Numbers here; \`RuleType\` in
@@ -303,6 +318,7 @@ const body = rows
       .join(', ');
     return `  '${r.label}': {
     tier: '${r.tier}',
+    registry: '${r.registry}',
     ruleTypes: [${r.ruleTypes.join(', ')}],
     approvalB64:
       '${r.approvalB64}',

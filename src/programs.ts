@@ -42,8 +42,15 @@ import type { Num } from './types.js';
 const b64 = (s: string): Uint8Array =>
   Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 
-/** Which tier a build serves. The public tier gets `restricted`. */
+/** Which tier a build serves. The public tier gets `restricted`; 2.x builds are `stable` or `beta`. */
 export type BuildTier = GeneratedBuild['tier'];
+
+/**
+ * Which registry approves and installs a build. Since 0.8.0 two registries are live: 1.x builds on the v1 registry
+ * (production 3672932347), 2.x builds on the v2 registry, a separate app. v1 passports stay on the v1 registry, so
+ * both lists stay bundled.
+ */
+export type RegistryEra = GeneratedBuild['registry'];
 
 /**
  * `tier@version`, naming the release a build was CUT as.
@@ -83,6 +90,8 @@ export interface Build {
    * from `read.entitled().beta`, never from here.
    */
   readonly tier: BuildTier;
+  /** The registry that installs these bytes: `v1` for 1.x, `v2` for 2.x. */
+  readonly registry: RegistryEra;
   /**
    * The rule types this build's `open_strategy` accepts.
    *
@@ -126,6 +135,7 @@ const materialise = (label: BuildLabel): Build => {
   return {
     label,
     tier: g.tier,
+    registry: g.registry,
     ruleTypes: g.ruleTypes as readonly RuleType[],
     approval: b64(g.approvalB64),
     clear: b64(g.clearB64),
@@ -147,6 +157,9 @@ export const BUILDS: Readonly<Record<BuildLabel, Build>> = Object.fromEntries(
 
 /** Every bundled build, for callers that must search rather than choose. */
 export const ALL_BUILDS: readonly Build[] = Object.values(BUILDS);
+
+/** The builds one registry can install: the program list per registry. */
+export const buildsFor = (registry: RegistryEra): readonly Build[] => ALL_BUILDS.filter((b) => b.registry === registry);
 
 /**
  * The read-budget overflow of the LARGEST bundled build — what every builder

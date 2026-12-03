@@ -59,6 +59,15 @@ export const PASSPORT = {
   set_rule_route: m('set_rule_route(uint64,uint64,uint64,uint64,uint64,uint64,uint64)void'),
   folks_do: m('folks_do(uint64,uint64,uint64,uint64,uint64,uint64,byte[])uint64'),
   set_profit_rule: m('set_profit_rule(uint64,uint64,uint64,uint64,uint64)void'),
+  // v2.0 — owner-written keeper permissions, the HOG fee-discount stake, and router auto-update.
+  set_keeper_policy: m('set_keeper_policy(uint64,byte[])void'),
+  clear_keeper_policy: m('clear_keeper_policy(uint64)void'),
+  set_router_auto: m('set_router_auto(uint64)void'),
+  stake_hog: m('stake_hog(uint64)void'),
+  unstake_hog: m('unstake_hog(uint64)void'),
+  // v2.0 — keeper only; listed so `explain` and event readers recognise them.
+  keeper_fund: m('keeper_fund(uint64,uint64,uint64,byte[])uint64'),
+  keeper_sync_router: m('keeper_sync_router()void'),
   // owner-driven swap, and the keeper's entry point
   swap: m('swap(uint64,uint64,uint64,uint64,byte[])uint64'),
   ping: m('ping()void'),
@@ -69,4 +78,11 @@ export const REGISTRY = {
   link_passport: m('link_passport(uint64,uint64)void'),
   remove_entry: m('remove_entry(uint64)void'),
   verify_update: m('verify_update(uint64)void'),
+  // The v2 registry (and the v1 registry since its December 2026 in-place update): the passport an owner has
+  // live, read-only. A v2 create names the v1 registry so `create_entry` can refuse a live v1 passport.
+  passport_of: m('passport_of(address)uint64'),
+  // governor only — listed for recognition, never built for an owner
+  set_creation_closed: m('set_creation_closed(uint64)void'),
+  set_router: m('set_router(uint64,uint64)void'),
+  set_v1_registry: m('set_v1_registry(uint64)void'),
 } as const;

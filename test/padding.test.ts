@@ -134,21 +134,27 @@ test('a swap never names app 0 as a foreign app, whatever the padding', () => {
 
 const untilOversized = { skip: MAX_PROGRAM_OVERFLOW === 0 && 'no bundled build is over the legacy cap yet' };
 
-test('with an oversized build bundled: no-box calls carry two empty references', untilOversized, () => {
+const need = (real: number) => Math.max(0, boxRefsNeeded(MAX_PROGRAM_OVERFLOW, real) - real);
+
+test('with an oversized build bundled: no-box calls carry only empty references, enough for the draw', untilOversized, () => {
   for (const [name, build, expectReal] of SINGLES) {
     if (expectReal !== 0) continue;
     const t = build();
-    assert.equal(empties(t).length, 2, name);
-    assert.equal(boxesOf(t).length, 2, name);
+    assert.equal(empties(t).length, need(0), name);
+    assert.equal(boxesOf(t).length, need(0), name);
   }
 });
 
-test('with an oversized build bundled: one-box calls carry two empties, two-box calls one', untilOversized, () => {
-  // With 1.1.3 bundled the draw is 4,089 B. Each real box costs its 128 B read, so one real box needs two
-  // empties, two real boxes (3,840 B left) still need one, three need none.
-  assert.equal(empties(manage.optIn(ctx, 10)).length, 2);
-  assert.equal(empties(manage.withdraw(ctx, { asset: 10, amount: 1n })).length, 2);
-  assert.equal(empties(manage.lock(ctx, { asset: 10, amount: 1n })).length, 0, "three real boxes (p, cm+asset, cm+0) cover it");
+test('the v2 build sets the draw since 0.8.0: 14,612 + 4 - 8,192 = 6,424 B, four references for a no-box call', untilOversized, () => {
+  assert.equal(MAX_PROGRAM_OVERFLOW, 6_424);
+  assert.equal(need(0), 4);
+});
+
+test('with an oversized build bundled: each real box counts toward the draw, less its 128 B read', untilOversized, () => {
+  // optIn and withdraw name one real box, lock three (p, cm+asset, cm+0).
+  assert.equal(empties(manage.optIn(ctx, 10)).length, need(1));
+  assert.equal(empties(manage.withdraw(ctx, { asset: 10, amount: 1n })).length, need(1));
+  assert.equal(empties(manage.lock(ctx, { asset: 10, amount: 1n })).length, need(3));
 });
 
 test('with an oversized build bundled: a swap with one real box pads and still encodes', untilOversized, () => {

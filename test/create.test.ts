@@ -215,7 +215,7 @@ test('upgradeGroup is [update, verify_update], in that order', () => {
 
 test('verify_update names v+version, the beta box and the head', () => {
   assert.deepEqual(
-    boxSet(upgrade()[1]!),
+    boxSet(upgrade()[1]!).filter((b) => !b.endsWith(':')),
     expect(
       REGISTRY,
       boxName(REG_BOX.version, VERSION),

@@ -27,6 +27,10 @@ import {
 import { boxName, boundsExpiry, decodeFolksTail, folksTail } from '../dist/encode.js';
 import { RULE_LAYOUT, readTail } from '../dist/template.js';
 import { PARAMS, PASSPORT, addr, ctx, hex } from './helpers.ts';
+import { boxRefsNeeded } from '../dist/pages.js';
+import { MAX_PROGRAM_OVERFLOW } from '../dist/programs.js';
+/** Empty references a call naming `real` boxes needs, for the largest bundled build. */
+const pad = (real: number) => Math.max(0, boxRefsNeeded(MAX_PROGRAM_OVERFLOW, real) - real);
 
 const ESCROW = addr(3);
 const u64hex = (n: bigint | number): string => BigInt(n).toString(16).padStart(16, '0');
@@ -146,10 +150,10 @@ test('openLoan: selector, args, escrow in accounts, loan app in apps, fee 3000',
 
 test('openLoan names THREE boxes — s, fl and cm+0 — not the two in the brief', () => {
   // The contract calls _free_ok(0) after creating the loan box, and reading an
-  // unnamed box is a hard error. Three real boxes meet the budget; no empties.
+  // unnamed box is a hard error. The rest is read-budget padding for the largest bundled build.
   const t = folks.openLoanV112(ctx, { sid: 7, escrow: ESCROW, loanApp: GENERAL });
   assert.deepEqual(realNames(t), [S(7), FL(7), CM(0)].sort());
-  assert.equal(empties(t), 0);
+  assert.equal(empties(t), pad(3));
   assert.doesNotThrow(() => algosdk.encodeUnsignedTransaction(t));
 });
 
@@ -167,7 +171,7 @@ test('folksClose: s and fl, escrow and loan app referenced, fee 6000', () => {
   const t = folks.folksClose(ctx, { sid: 7, escrow: ESCROW, loanApp: GENERAL });
   assert.equal(args(t)[0], hex(abi.PASSPORT.folks_close.getSelector()));
   assert.deepEqual(realNames(t), [S(7), FL(7)].sort());
-  assert.equal(empties(t), 1, '1.1.3 bundled: two real boxes leave 3,840 B, short of the 4,089 B overflow');
+  assert.equal(empties(t), pad(2), 'two real boxes, padded for the largest bundled build');
   assert.deepEqual((t.applicationCall?.accounts ?? []).map(String), [ESCROW]);
   assert.deepEqual((t.applicationCall?.foreignApps ?? []).map(Number), [GENERAL]);
   assert.equal(Number(t.fee), FOLKS_CLOSE_FEE);
