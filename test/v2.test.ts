@@ -89,3 +89,12 @@ test('landedPassport: only a NEW id in the e box counts as landed', async () => 
 test('the v2 min-balance for the app: base, 24/8 schema and 7 pages', () => {
   assert.equal(v2.V2_APP_MIN_BALANCE, 100_000 + 28_500 * 24 + 50_000 * 8 + 700_000);
 });
+
+test("isOnCurve: the registry's bare pc, or the message, but not another app's pc 2597", () => {
+  const raw = 'transaction X: logic eval error: assert failed pc=2597. Details: app=3796966132, pc=2597, opcodes=intc_1 // 1; label83:; !; assert';
+  assert.equal(v2.isOnCurve(raw, 3796966132), true);
+  assert.equal(v2.isOnCurve(raw), true);
+  assert.equal(v2.isOnCurve(raw, 3797000000), false, 'pc 2597 in some other app is something else');
+  assert.equal(v2.isOnCurve('... passport address is on the Ed25519 curve ...'), true);
+  assert.equal(v2.isOnCurve('assert failed pc=1200. Details: app=3796966132'), false);
+});

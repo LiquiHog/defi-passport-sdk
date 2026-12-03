@@ -209,3 +209,16 @@ export async function landedPassport(algod: Algodv2, registry: Num, owner: strin
 
 /** The refusal an on-curve id gets, as the registry's source map spells it. */
 export const ON_CURVE = 'passport address is on the Ed25519 curve';
+
+/**
+ * Where the v2 registry build asserts it (registry_pq_out, 3,672 B, page hash 6fc06dbd…2370). A node reports a
+ * registry refusal as a bare `assert failed pc=N … app=<registry>`; the message lives only in the source map.
+ */
+export const ON_CURVE_PCS: readonly number[] = [2597];
+
+/** Is this simulate or submit failure the registry's on-curve refusal (expected about half the time, free, retry)? */
+export function isOnCurve(failure: string, registry?: Num): boolean {
+  if (failure.includes(ON_CURVE)) return true;
+  const pc = /pc=(\d+)/.exec(failure)?.[1], app = /app=(\d+)/.exec(failure)?.[1];
+  return pc !== undefined && ON_CURVE_PCS.includes(Number(pc)) && (registry === undefined || app === undefined || BigInt(app) === BigInt(registry));
+}

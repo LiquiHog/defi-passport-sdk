@@ -76,6 +76,12 @@ export interface KeeperPolicy {
   sources: PolicySource[];
 }
 
+/**
+ * The minimum balance a policy's `kp`+pid box adds to the passport: 2,500 + 400 × (10 B name + 120 B header + 40 B per
+ * source). The contract checks free ALGO covers it ("insufficient free balance"), so a first write needs that much free.
+ */
+export const policyMinBalance = (sources: number): bigint => 2_500n + 400n * BigInt(10 + KP_HDR + KP_SRC * sources);
+
 /** Validate a policy the way the contract does, and encode it (header with fee and runtime zeroed, then sources). */
 export function encodePolicy(k: KeeperPolicy, now: number = Math.floor(Date.now() / 1000)): Uint8Array {
   const n = (x: Num | undefined) => BigInt(x ?? 0);

@@ -82,3 +82,8 @@ test('C3: the refund-reserve ping names p+0, and the elected gas asset\'s p box'
   assert.deepEqual(real(strategy.refundReserveRefs(ctx)), [hex(boxName(BOX.position, 0))]);
   assert.deepEqual(real(strategy.refundReserveRefs(ctx, 3178895177)), [boxName(BOX.position, 0), boxName(BOX.position, 3178895177)].map(hex).sort());
 });
+
+test('a one-source policy box adds 70,500 µALGO of min-balance', () => {
+  assert.equal(kp.policyMinBalance(1), 70_500n);
+  assert.equal(kp.policyMinBalance(4), 118_500n);
+});
