@@ -265,7 +265,8 @@ export async function upgradeCost(
 }
 
 /**
- * Decode an `sp`+sid box. Fixed 40 bytes, five u64 slots, the last reserved.
+ * Decode an `sp`+sid box. Fixed 40 bytes, five u64 slots: mode, value, kind, destination strategy, and the destination
+ * rule (kind 4, `set_profit_rule`, 1.1.3+; reserved otherwise).
  *
  * The box is written by `set_profit` and deleted by calling it with destination
  * kind 0, so a caller reading routing back should treat ABSENT as the answer
@@ -274,12 +275,12 @@ export async function upgradeCost(
 export function decodeProfit(raw: Uint8Array): ProfitRouting {
   if (raw.length !== 40) throw new Error(`profit box is ${raw.length} B, expected 40`);
   const modes = ['rate', 'fixed'] as const;
-  const kinds = [undefined, 'owner', 'reserve', 'gas'] as const;
+  const kinds = [undefined, 'owner', 'reserve', 'gas', 'rule'] as const;
   const mode = modes[Number(readU64(raw, 0))];
   const kind = kinds[Number(readU64(raw, 16))];
   if (mode === undefined) throw new Error(`unknown profit skim mode ${readU64(raw, 0)}`);
   if (kind === undefined) throw new Error(`unknown profit destination kind ${readU64(raw, 16)}`);
-  return { mode, value: readU64(raw, 8), kind, destSid: readU64(raw, 24) };
+  return { mode, value: readU64(raw, 8), kind, destSid: readU64(raw, 24), ...(kind === 'rule' ? { destRule: readU64(raw, 32) } : {}) };
 }
 
 /** A strategy's profit routing, or null when none is set. */

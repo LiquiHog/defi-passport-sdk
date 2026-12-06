@@ -18,8 +18,8 @@ const u64 = (n: bigint): Uint8Array => {
   new DataView(b.buffer).setBigUint64(0, n);
   return b;
 };
-const spBox = (mode: bigint, value: bigint, kind: bigint, dest: bigint): Uint8Array =>
-  Uint8Array.from([...u64(mode), ...u64(value), ...u64(kind), ...u64(dest), ...u64(0n)]);
+const spBox = (mode: bigint, value: bigint, kind: bigint, dest: bigint, rule = 0n): Uint8Array =>
+  Uint8Array.from([...u64(mode), ...u64(value), ...u64(kind), ...u64(dest), ...u64(rule)]);
 
 test('decodeProfit reads the five-slot layout as specified', () => {
   assert.deepEqual(decodeProfit(spBox(0n, 250n, 1n, 0n)), {
@@ -35,6 +35,9 @@ test('decodeProfit reads the five-slot layout as specified', () => {
     destSid: 9n,
   });
   assert.equal(decodeProfit(spBox(0n, 100n, 3n, 0n)).kind, 'gas');
+  // set_profit_rule (1.1.3+): kind 4 names one rule, at offset 32. A lending rule's id carries bit 63.
+  const lend = (1n << 63n) | 2n;
+  assert.deepEqual(decodeProfit(spBox(0n, 5_000n, 4n, 12n, lend)), { mode: 'rate', value: 5_000n, kind: 'rule', destSid: 12n, destRule: lend });
 });
 
 test('decodeProfit refuses what the contract would never write', () => {

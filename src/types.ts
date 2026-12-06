@@ -111,10 +111,15 @@ export interface ProfitRouting {
   /** `rate`: `value` is basis points of net proceeds. `fixed`: an amount, capped at the net. */
   mode: 'rate' | 'fixed';
   value: bigint;
-  /** Where the skim goes: the owner, another strategy's quote reserve, or the ALGO gas lock. */
-  kind: 'owner' | 'reserve' | 'gas';
-  /** The receiving strategy. Meaningful only when `kind` is `reserve`. */
+  /**
+   * Where the skim goes: the owner, another strategy's quote reserve, the ALGO gas lock, or (1.1.3+, `set_profit_rule`)
+   * ONE rule's funding.
+   */
+  kind: 'owner' | 'reserve' | 'gas' | 'rule';
+  /** The receiving strategy. Meaningful when `kind` is `reserve` or `rule`. */
   destSid: bigint;
+  /** The receiving rule, in `destSid`. Present only when `kind` is `rule`. Since 0.9.1. */
+  destRule?: bigint;
 }
 
 /**
