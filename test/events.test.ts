@@ -61,7 +61,7 @@ test('every layout round-trips: build the contract\'s bytes, decode them back', 
       checked++;
     }
   }
-  assert.equal(checked, 32, 'thirty tags (five new in 1.1.3), two of them with two layouts');
+  assert.equal(checked, 33, 'thirty-one tags (five new in 1.1.3, farm in 2.1.0), two of them with two layouts');
 });
 
 // ── the nine v1.1.2 tags, byte for byte from the emit sites ──────────────────

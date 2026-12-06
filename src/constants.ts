@@ -113,6 +113,7 @@ export const BOX = {
   position: 'p', //  p  + asset          locked funds + valuation legs
   profit: 'sp', //   sp + sid            profit routing (40 B); absent = none
   loan: 'fl', //     fl + sid            an open Folks loan; close refuses while present
+  farm: 'fm', //     fm + farm app       2.1.0 beta: joined a farm (0 B); destroy refuses while present
 } as const;
 
 /** Registry box prefixes. */

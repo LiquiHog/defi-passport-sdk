@@ -121,6 +121,8 @@ export const EVENT_LAYOUT: Readonly<Record<string, EventLayout | readonly EventL
   sync: ['router', 'budget'],
   // v1.1.2: the owner's gas-asset election changed; 0 means cleared
   gasa: ['asset'],
+  // 2.1.0 beta: an owner farm op. `fop` 0 OPTIN, 1 STAKE, 2 CLAIM, 3 UNSTAKE, 4 EXIT, 5 ABANDON; `amount` as passed.
+  farm: ['app', 'fop', 'amount'],
 } as const;
 
 /**

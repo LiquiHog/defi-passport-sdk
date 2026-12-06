@@ -145,8 +145,8 @@ test('with an oversized build bundled: no-box calls carry only empty references,
   }
 });
 
-test('the v2 build sets the draw since 0.8.0: 14,612 + 4 - 8,192 = 6,424 B, four references for a no-box call', untilOversized, () => {
-  assert.equal(MAX_PROGRAM_OVERFLOW, 6_424);
+test('the 2.1.0 beta build sets the draw since 0.9.0: 15,215 + 4 - 8,192 = 7,027 B, four references for a no-box call', untilOversized, () => {
+  assert.equal(MAX_PROGRAM_OVERFLOW, 7_027);
   assert.equal(need(0), 4);
 });
 

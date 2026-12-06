@@ -53,6 +53,8 @@ export * as v2 from './v2.js';
 export * as keeperPolicy from './keeper-policy.js';
 // Owner-signed Folks operations (folks_do): unwinding a loan without the keeper.
 export * as folksDo from './folks-do.js';
+// v2.1 beta (2.1.0): owner farm ops on Alpha Arcade pools and Pact farms, and reading positions from the farms.
+export * as farm from './farm.js';
 export * as manage from './manage.js';
 export * as teardown from './teardown.js';
 export * as programs from './programs.js';

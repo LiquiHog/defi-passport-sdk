@@ -71,6 +71,8 @@ export const PASSPORT = {
   // owner-driven swap, and the keeper's entry point
   swap: m('swap(uint64,uint64,uint64,uint64,byte[])uint64'),
   ping: m('ping()void'),
+  // v2.1 beta (2.1.0, line 2001) — owner-only local-state farms (Alpha Arcade, Pact).
+  farm: m('farm(uint64,uint64,uint64,uint64)void'),
 } as const;
 
 export const REGISTRY = {
