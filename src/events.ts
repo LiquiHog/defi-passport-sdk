@@ -123,6 +123,9 @@ export const EVENT_LAYOUT: Readonly<Record<string, EventLayout | readonly EventL
   gasa: ['asset'],
   // 2.1.0 beta: an owner farm op. `fop` 0 OPTIN, 1 STAKE, 2 CLAIM, 3 UNSTAKE, 4 EXIT, 5 ABANDON; `amount` as passed.
   farm: ['app', 'fop', 'amount'],
+  // 2.1.1 beta: the keeper's farm_keep (auto-claim / auto-compound), relayed to the registry. In the reward asset:
+  // `got` claimed, `fee` keeper fee, `spend` converted; `staked` in stake units; `refund` µALGO from the gas lock.
+  fkeep: ['pid', 'app', 'got', 'fee', 'spend', 'staked', 'refund'],
 } as const;
 
 /**

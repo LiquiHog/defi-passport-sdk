@@ -37,7 +37,7 @@ export const KP_REFUND_MAX = 10_000_000n;
 export const ONE_REFUND = 272_000n;
 export const HOG_ASSET = 3178895177n;
 
-export enum PolicyDest { Gas = 1, Rule = 2 }
+export enum PolicyDest { Gas = 1, Rule = 2, Farm = 3 }
 export enum SourceKind { Free = 1, Reserve = 2, Budget = 3, Position = 4 }
 
 export interface PolicySource {
@@ -176,6 +176,89 @@ export function setKeeperPolicy(ctx: PassportCtx, pid: Num, k: KeeperPolicy): Tr
   }
   if (boxes.length + 1 > 8) throw new RangeError('this policy names more boxes than one transaction can carry; use fewer sources');
   return call(ctx, PASSPORT.set_keeper_policy, [u64(pid), abiBytes(encodePolicy(k))], boxes, [ctx.registry]);
+}
+
+/**
+ * 2.1.1 beta: a farm policy (KP_FARM = 3). The keeper claims a joined farm's rewards (mode 0) or claims, converts to
+ * the stake asset and restakes them (mode 1), in one `farm_keep` call. Caps are in REWARD units and bound only what is
+ * converted or restaked. One policy per farm: a claim pays every reward the farm owes.
+ */
+export enum FarmMode { Claim = 0, Compound = 1 }
+
+export interface FarmPolicy {
+  /** The farm app the passport has joined (its `fm` box must exist). */
+  farm: Num;
+  /** The farm's stake asset (0 = ALGO). Filled for claim-only too: the keeper prices it. */
+  stakeAsset: Num;
+  /** The reward asset claimed, and compounded. */
+  rewardAsset: Num;
+  mode: FarmMode;
+  maxPerAction: Num;
+  maxPerPeriod: Num;
+  period: Num;
+  cooldown: Num;
+  /** Reward units the keeper waits for before claiming. Above 0. */
+  minClaim: Num;
+  /** Unix seconds the minimum price lapses. Required (future) when compounding converts; else 0. */
+  pricesExpire: Num;
+  /** µALGO, 1..10 ALGO. */
+  refundLeft: Num;
+  /** Minimum stake units per reward unit, as minNum / minDen. Required when compounding converts; else 0/0. */
+  minNum?: Num;
+  minDen?: Num;
+}
+
+/** Whether a farm policy converts (and so needs a minimum price): compounding a reward that is not the stake asset. */
+export const farmConverts = (k: Pick<FarmPolicy, 'mode' | 'stakeAsset' | 'rewardAsset'>): boolean =>
+  k.mode === FarmMode.Compound && BigInt(k.stakeAsset) !== BigInt(k.rewardAsset);
+
+/** Box min-balance of a farm policy: 10 B name + 120 B header + one 40 B source = 70,500 µALGO. */
+export const FARM_POLICY_MBR = policyMinBalance(1);
+
+/** Validate a farm policy the way 2.1.1 does ("caps required", "bad farm policy") and encode its 160 bytes. */
+export function encodeFarmPolicy(k: FarmPolicy, now: number = Math.floor(Date.now() / 1000)): Uint8Array {
+  const n = (x: Num | undefined) => BigInt(x ?? 0);
+  if (n(k.maxPerAction) <= 0n || n(k.maxPerPeriod) <= 0n) throw new RangeError('caps required');
+  if (n(k.period) <= 0n || n(k.cooldown) <= 0n) throw new RangeError('period and cooldown required');
+  if (n(k.refundLeft) < 1_000_000n || n(k.refundLeft) > KP_REFUND_MAX) throw new RangeError('refund budget 1..10 ALGO');
+  if (n(k.minClaim) <= 0n) throw new RangeError('a minimum claim is required');
+  if (k.mode !== FarmMode.Claim && k.mode !== FarmMode.Compound) throw new RangeError('mode is claim (0) or compound (1)');
+  const converts = farmConverts(k);
+  if (converts) {
+    if (n(k.minNum) <= 0n || n(k.minDen) <= 0n) throw new RangeError('converting source needs a minimum price');
+    if (n(k.pricesExpire) <= BigInt(now)) throw new RangeError('minimum prices must expire in the future');
+  }
+  const header = concat(
+    u64(PolicyDest.Farm), u64(k.farm), u64(k.stakeAsset), u64(0) /* fee: locked by the contract */,
+    u64(k.maxPerAction), u64(k.maxPerPeriod), u64(k.period), u64(k.cooldown),
+    u64(k.minClaim), u64(k.mode), u64(n(k.pricesExpire)), u64(k.refundLeft),
+    u64(0), u64(0), u64(0) /* runtime: kept by the contract on a rewrite */,
+  );
+  const source = concat(u64(SourceKind.Free), u64(k.rewardAsset), u64(0), u64(converts ? n(k.minNum) : 0n), u64(converts ? n(k.minDen) : 0n));
+  return concat(header, source);
+}
+
+/** Read a farm policy box back (160 B), runtime fields included. Null for any other policy kind or length. */
+export function decodeFarmPolicy(raw: Uint8Array): (FarmPolicy & { fee: bigint; lastTs: bigint; periodStart: bigint; used: bigint }) | null {
+  if (raw.length !== KP_HDR + KP_SRC) return null;
+  const r = (o: number) => new DataView(raw.buffer, raw.byteOffset + o, 8).getBigUint64(0);
+  if (r(0) !== BigInt(PolicyDest.Farm)) return null;
+  return {
+    farm: r(8), stakeAsset: r(16), fee: r(24), maxPerAction: r(32), maxPerPeriod: r(40), period: r(48), cooldown: r(56),
+    minClaim: r(64), mode: Number(r(72)) as FarmMode, pricesExpire: r(80), refundLeft: r(88),
+    lastTs: r(96), periodStart: r(104), used: r(112),
+    rewardAsset: r(128), minNum: r(144), minDen: r(152),
+  };
+}
+
+/** Write farm policy `pid`. Names `kp`+pid, `fm`+farm, `cm`+0 and the registry (the keeper fee is read from it). */
+export function setFarmPolicy(ctx: PassportCtx, pid: Num, k: FarmPolicy): Transaction {
+  const p = BigInt(ctx.passport);
+  return call(ctx, PASSPORT.set_keeper_policy, [u64(pid), abiBytes(encodeFarmPolicy(k))], [
+    { appIndex: p, name: boxName('kp', pid) },
+    { appIndex: p, name: boxName(BOX.farm, k.farm) },
+    { appIndex: p, name: boxName(BOX.committed, 0) },
+  ], [ctx.registry]);
 }
 
 export function clearKeeperPolicy(ctx: PassportCtx, pid: Num): Transaction {

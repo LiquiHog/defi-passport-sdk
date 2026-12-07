@@ -31,8 +31,8 @@ const empties = (t: algosdk.Transaction) => boxesOf(t).filter((b) => b.name.leng
 const args = (t: algosdk.Transaction) => (t.applicationCall?.appArgs ?? []).map(hex);
 const FUTURE = 4_102_444_800n; // 2100-01-01
 
-test('the largest bundled build sets the read-budget padding (2.1.0 beta since 0.9.0)', () => {
-  assert.equal(MAX_PROGRAM_OVERFLOW, 7_027, '15,215 + 4 - 8,192');
+test('the largest bundled build sets the read-budget padding (2.1.1 beta since 0.10.0)', () => {
+  assert.equal(MAX_PROGRAM_OVERFLOW, 7_756, '15,944 + 4 - 8,192');
 });
 
 // ── setGasAsset ─────────────────────────────────────────────────────────────

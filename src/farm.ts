@@ -26,7 +26,7 @@ import {
   type Transaction,
 } from 'algosdk';
 import { PASSPORT } from './abi.js';
-import { BOX } from './constants.js';
+import { BOX, BOX_READ_BOUND } from './constants.js';
 import { flat } from './create.js';
 import { boxName, u64 } from './encode.js';
 import { optIn } from './manage.js';
@@ -47,6 +47,8 @@ export const PACT_FACTORY = 3656084442n;
 export const PACT_FACTORY_ACCOUNT = getApplicationAddress(PACT_FACTORY).toString();
 /** Pact's Vault, which holds every farm's stake and rewards. Its boxes are `itob(asset)` (`itob(0)` for ALGO). */
 export const PACT_VAULT = 3656084807n;
+/** Bytes one Pact Vault box (per asset) adds to a group's read: a 496 B value and an 8 B name, measured 2026-12-07. */
+export const PACT_VAULT_BOX_READ = 504;
 
 export const FOP = { OPTIN: 0, STAKE: 1, CLAIM: 2, UNSTAKE: 3, EXIT: 4, ABANDON: 5 } as const;
 export type FarmOp = (typeof FOP)[keyof typeof FOP];
@@ -55,7 +57,8 @@ export const FOP_NAME = ['OPTIN', 'STAKE', 'CLAIM', 'UNSTAKE', 'EXIT', 'ABANDON'
 export type FarmKind = 'alpha' | 'pact';
 
 /** Alpha accumulator scale (`acc_reward_per_share`). */
-const ALPHA_SCALE = 10n ** 12n;
+/** Alpha's `acc_reward_per_share` scale: reward units per stake unit × 1e12. Exported since 0.10.0 (APR from its growth). */
+export const ALPHA_SCALE = 10n ** 12n;
 /** Pact accumulator scale (`rewards_per_stake`). */
 const PACT_SCALE = 10_000_000_000n;
 
@@ -100,6 +103,8 @@ export interface FarmInfo {
    * "Managed Weighted Pool Token", so this is the only way to label one. Set by `pactCatalogue`; absent otherwise.
    */
   stakePair?: [bigint, bigint] | undefined;
+  /** Pact weighted pool LP stake: the pool app that mints it (for an LP_MINT quote when compounding). Since 0.10.0. */
+  stakePool?: bigint | undefined;
 }
 
 export const farmKind = (app: Num): FarmKind => (ALPHA_POOLS.includes(BigInt(app)) ? 'alpha' : 'pact');
@@ -217,9 +222,10 @@ export async function readFarm(algod: Algodv2, app: Num, now?: number): Promise<
  * (`i` 1), and every pool's LP token → its two assets (`i` 0 weighted pools), for labelling LP stakes. Deleted apps
  * are dropped; restricted and dead farms are kept, flagged. Each farm whose stake is a pool LP gets `stakePair`.
  */
-export async function pactCatalogue(indexer: Indexer, now?: number): Promise<{ farms: FarmInfo[]; lpPairs: Map<bigint, [bigint, bigint]> }> {
+export async function pactCatalogue(indexer: Indexer, now?: number): Promise<{ farms: FarmInfo[]; lpPairs: Map<bigint, [bigint, bigint]>; lpPools: Map<bigint, bigint> }> {
   const farms: FarmInfo[] = [];
   const lpPairs = new Map<bigint, [bigint, bigint]>();
+  const lpPools = new Map<bigint, bigint>();
   let next: string | undefined;
   do {
     let q = indexer.lookupAccountCreatedApplications(PACT_FACTORY_ACCOUNT).limit(1000);
@@ -229,7 +235,10 @@ export async function pactCatalogue(indexer: Indexer, now?: number): Promise<{ f
       if (a.deleted) continue;
       const g = decodeGlobals(a.params.globalState as never);
       const template = gU(g, 'i');
-      if (template === 0n && gU(g, 'lp_asset')) lpPairs.set(gU(g, 'lp_asset'), [gU(g, 'asset_a'), gU(g, 'asset_b')]);
+      if (template === 0n && gU(g, 'lp_asset')) {
+        lpPairs.set(gU(g, 'lp_asset'), [gU(g, 'asset_a'), gU(g, 'asset_b')]);
+        lpPools.set(gU(g, 'lp_asset'), BigInt(a.id));
+      }
       if (template !== 1n) continue;
       const s = a.params.localStateSchema;
       farms.push(
@@ -242,8 +251,11 @@ export async function pactCatalogue(indexer: Indexer, now?: number): Promise<{ f
     }
     next = page.nextToken;
   } while (next);
-  for (const f of farms) f.stakePair = lpPairs.get(f.stakeAsset);
-  return { farms, lpPairs };
+  for (const f of farms) {
+    f.stakePair = lpPairs.get(f.stakeAsset);
+    f.stakePool = lpPools.get(f.stakeAsset);
+  }
+  return { farms, lpPairs, lpPools };
 }
 
 /** The farms of `pactCatalogue`. */
@@ -296,6 +308,28 @@ export function positionFrom(farm: FarmInfo, local: Globals, now: number = Math.
   const units = gU(local, 'rewards') + (rps > paid ? ((rps - paid) * staked) / PACT_SCALE : 0n);
   return { joined: true, staked, claimable: farm.rewardWeights.map((w) => units * w), local };
 }
+
+/**
+ * Pact: what the whole farm pays a day at today's rate, per reward asset (base units). From the farm's own rate, not
+ * from accumulator differences: the accumulator's catch-up clamp makes two readings of an idle farm equal. Rate = the
+ * rewards left over the duration, held between the farm's per-stake min and max rates; 0 once paid out or ended, or
+ * with nothing staked. Since 0.10.0.
+ */
+export function pactDailyRewards(farm: Pick<FarmInfo, 'globals' | 'rewardWeights'>, now: number = Math.floor(Date.now() / 1000)): bigint[] {
+  const g = farm.globals, t = BigInt(now);
+  const ts = gU(g, 'total_staked'), tr = gU(g, 'total_rewards'), end = gU(g, 'end_time'), paid = gU(g, 'paid_until');
+  const dur = gU(g, 'duration') || (end > t ? end - t : 0n);
+  if (ts === 0n || tr === 0n || dur === 0n || (paid && paid <= t) || (end && end <= t)) return farm.rewardWeights.map(() => 0n);
+  let rate = (tr * PACT_SCALE) / dur;
+  const perStake = (rate * 1_000_000n) / ts, maxRate = gU(g, 'max_rate'), minRate = gU(g, 'min_rate');
+  if (maxRate && perStake > maxRate) rate = (maxRate * ts) / 1_000_000n;
+  else if (minRate > perStake) rate = (minRate * ts) / 1_000_000n;
+  const units = (rate * 86_400n) / PACT_SCALE;
+  return farm.rewardWeights.map((w) => units * w);
+}
+
+/** Alpha: the pool's reward accumulator (reward units per stake unit × `ALPHA_SCALE`). Since 0.10.0. */
+export const alphaAccumulator = (farm: Pick<FarmInfo, 'globals'>): bigint => gB(farm.globals, 'acc_reward_per_share');
 
 /** Pact's accumulator advanced to `now`, as its next user call computes it (research port of label39/label50). */
 export function pactRewardsPerStake(g: Globals, now: number): bigint {
@@ -480,9 +514,11 @@ function farmCalls(ctx: PassportCtx, farm: FarmInfo, ops: Parts[], before: Trans
     }
     return { o, mine };
   });
-  // Read budget: every real box in the group (the opt-ins before it pad themselves) plus empties.
+  // Read budget: every real box in the group (the opt-ins before it pad themselves) plus empties. A Pact Vault box
+  // is 496 B + an 8 B name, far over the 128 B bound passport boxes are counted at; 2.1.0's slack hid that, 2.1.1's
+  // 7,756 B draw doesn't (an ALGO-farm unstake read 8,260 > 8,192 on R2). So each one adds its real size.
   const real = calls.reduce((n, c) => n + c.mine.length, 0) + spill.length + vaultBoxes.length;
-  let empties = Math.max(0, boxRefsNeeded(MAX_PROGRAM_OVERFLOW, real) - real);
+  let empties = Math.max(0, boxRefsNeeded(MAX_PROGRAM_OVERFLOW + (PACT_VAULT_BOX_READ - BOX_READ_BOUND) * vaultBoxes.length, real) - real);
   const txns: Transaction[] = [];
   const needPing = pact || spill.length > 0;
   for (const c of calls) {

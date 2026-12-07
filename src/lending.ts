@@ -22,7 +22,7 @@ import { BOX, FOLKS_LOAN_APPS, FolksOp } from './constants.js';
 import { flat } from './create.js';
 import { abiBytes, boxName, folksTail, u64 } from './encode.js';
 import { arc2 } from './note.js';
-import { padBoxes } from './pages.js';
+import { boxRefsNeeded, padBoxes } from './pages.js';
 import { MAX_PROGRAM_OVERFLOW } from './programs.js';
 import type { FolksTailSpec, Group, Num, PassportCtx } from './types.js';
 
@@ -146,7 +146,10 @@ export function addLendRule(ctx: PassportCtx, r: LendRuleSpec): { txns: Group; r
     [u64(r.sid), u64(r.loanId), u64(pre.assetA), u64(pre.committedA), u64(pre.assetB), u64(pre.committedB), abiBytes(folksTail(r))],
     { apps: [ctx.registry], assets: assetRefs(pre.assetA, pre.assetB), boxes: own, pad: false, note: { sid: r.sid, loan: r.loanId } },
   );
-  const ping = call(ctx, PASSPORT.ping, [], { boxes: ledger, pad: false });
+  // The group's read budget: a repay in ALGO names only the four own boxes, which 2.1.1's draw outgrows. The ping has
+  // the slot room, so it carries any empties the pair still needs.
+  const empties = Math.max(0, boxRefsNeeded(MAX_PROGRAM_OVERFLOW, own.length + ledger.length) - own.length - ledger.length);
+  const ping = call(ctx, PASSPORT.ping, [], { boxes: [...ledger, ...Array.from({ length: empties }, () => ({ appIndex: 0n, name: new Uint8Array(0) }))], pad: false });
   return { txns: [add, ping], ruleId };
 }
 

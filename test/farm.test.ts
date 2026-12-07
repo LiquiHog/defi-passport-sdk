@@ -55,7 +55,6 @@ test('the 2.1.0 beta build is bundled from the pinned bytes', () => {
   assert.equal(b.registry, 'v2');
   assert.equal(b.tier, 'beta');
   assert.deepEqual([...b.clear], [...BUILDS['stable@2.0.0'].clear], 'the same 4 B clear program');
-  assert.equal(programs.MAX_PROGRAM_OVERFLOW, 15_215 + 4 - 8_192);
   for (const m of ['not an allowed farm', 'already in this farm', 'not in this farm', 'exit the farm first', 'close every asset first', 'unknown farm op']) {
     assert.ok(Object.values(b.assertMessages).includes(m), `2.1.0 map carries "${m}"`);
   }
@@ -211,4 +210,29 @@ test('joinedFarms reads fm boxes; the farm event decodes', () => {
 test('u64s reads Pact’s length-prefixed arrays', () => {
   assert.deepEqual(farm.u64s(arr([1n, 2n, 3n])), [1n, 2n, 3n]);
   assert.deepEqual(farm.u64s(undefined), []);
+});
+
+test('Pact groups budget each Vault box at its real 504 B read, so an ALGO-farm unstake meets 2.1.1 (8,260 > 8,192 on R2)', () => {
+  for (const g of [farm.unstakeGroup(ctx, algoFarm, 500_000n), farm.claimGroup(ctx, pact), farm.exitGroup(ctx, algoFarm, {})]) {
+    const all = g.flatMap((t) => t.applicationCall?.boxes ?? []);
+    const vault = all.filter((b) => b.name.length && BigInt(b.appIndex) === VAULT).length;
+    const passportBoxes = all.filter((b) => b.name.length && BigInt(b.appIndex) !== VAULT).length;
+    const read = programs.MAX_PROGRAM_OVERFLOW + 128 * passportBoxes + farm.PACT_VAULT_BOX_READ * vault;
+    assert.ok(vault >= 1);
+    assert.ok(all.length * 2048 >= read, `${all.length} refs buy ${all.length * 2048} B for a ${read} B read`);
+    for (const x of g) assert.ok(refs(x) <= 8);
+  }
+});
+
+test('pactDailyRewards: the farm rate (rewards left over the duration, within min/max) for a day; 0 when nothing is staked or paid out', () => {
+  const g = pact.globals as Record<string, bigint>;
+  const d = farm.pactDailyRewards(pact, NOW);
+  assert.equal(d.length, pact.rewardWeights.length);
+  let rate = (g.total_rewards! * 10_000_000_000n) / g.duration!;
+  const per = (rate * 1_000_000n) / g.total_staked!;
+  if (g.max_rate && per > g.max_rate) rate = (g.max_rate * g.total_staked!) / 1_000_000n;
+  assert.equal(d[0], ((rate * 86_400n) / 10_000_000_000n) * pact.rewardWeights[0]!);
+  assert.deepEqual(farm.pactDailyRewards({ ...pact, globals: { ...pact.globals, total_staked: 0n } }, NOW), pact.rewardWeights.map(() => 0n));
+  assert.deepEqual(farm.pactDailyRewards({ ...pact, globals: { ...pact.globals, paid_until: BigInt(NOW) } }, NOW), pact.rewardWeights.map(() => 0n));
+  assert.equal(farm.ALPHA_SCALE, 10n ** 12n);
 });

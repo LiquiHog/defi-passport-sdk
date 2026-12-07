@@ -73,6 +73,8 @@ export const PASSPORT = {
   ping: m('ping()void'),
   // v2.1 beta (2.1.0, line 2001) — owner-only local-state farms (Alpha Arcade, Pact).
   farm: m('farm(uint64,uint64,uint64,uint64)void'),
+  // 2.1.1 beta, keeper-only: claim (and compound) a farm under a KP_FARM policy. The site never calls it.
+  farm_keep: m('farm_keep(uint64,uint64,byte[])uint64'),
 } as const;
 
 export const REGISTRY = {

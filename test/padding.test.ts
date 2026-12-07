@@ -81,12 +81,13 @@ test('closeStrategyGroup names the profit box beside the strategy header', () =>
 });
 
 test('a close group already meets the budget with real boxes, so its members are not padded', () => {
-  // strategy, profit, cm+0 at minimum — three real, which is the need up to five.
+  // strategy, profit, loan, cm+0 at minimum; 2.1.1's draw needs five, so the group carries an empty.
   const g = strategy.closeStrategyGroup(ctx, { sid: 7, ruleIds: [], assets: [] });
   const totalReal = g.reduce((n, t) => n + real(t).length, 0);
-  assert.ok(totalReal >= 3);
-  assert.ok(totalReal >= boxRefsNeeded(MAX_PROGRAM_OVERFLOW, totalReal), 'the group buys its own budget');
-  for (const t of g) assert.equal(empties(t).length, 0, 'group members do not pad themselves');
+  const totalRefs = g.reduce((n, t) => n + boxesOf(t).length, 0);
+  assert.ok(totalReal >= 4);
+  assert.ok(totalRefs >= boxRefsNeeded(MAX_PROGRAM_OVERFLOW, totalReal), 'the group buys its own budget');
+  assert.equal(totalRefs, Math.max(totalReal, boxRefsNeeded(MAX_PROGRAM_OVERFLOW, totalReal)), 'and no more');
   for (const t of g) assert.ok(refs(t) <= MAX_REFS_PER_TXN);
 });
 
@@ -145,8 +146,8 @@ test('with an oversized build bundled: no-box calls carry only empty references,
   }
 });
 
-test('the 2.1.0 beta build sets the draw since 0.9.0: 15,215 + 4 - 8,192 = 7,027 B, four references for a no-box call', untilOversized, () => {
-  assert.equal(MAX_PROGRAM_OVERFLOW, 7_027);
+test('the 2.1.1 beta build sets the draw since 0.10.0: 15,944 + 4 - 8,192 = 7,756 B, four references for a no-box call', untilOversized, () => {
+  assert.equal(MAX_PROGRAM_OVERFLOW, 7_756);
   assert.equal(need(0), 4);
 });
 

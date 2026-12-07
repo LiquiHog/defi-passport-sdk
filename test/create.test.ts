@@ -60,7 +60,8 @@ const CLEAR = new Uint8Array([0x0b, 0x81, 0x01, 0x43]);
 
 /** Box references as a comparable set — the AVM does not care about order. */
 const boxSet = (t: algosdk.Transaction): string[] =>
-  (t.applicationCall?.boxes ?? []).map((b) => `${b.appIndex}:${hex(b.name)}`).sort();
+  // Real boxes only: empty references are read-budget padding, sized from the largest bundled build.
+  (t.applicationCall?.boxes ?? []).filter((b) => b.name.length).map((b) => `${b.appIndex}:${hex(b.name)}`).sort();
 
 const expect = (appIndex: number, ...names: Uint8Array[]): string[] =>
   names.map((n) => `${appIndex}:${hex(n)}`).sort();

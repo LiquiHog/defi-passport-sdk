@@ -23,7 +23,7 @@ import {
 } from './constants.js';
 import { abiBytes, boxName, payTail, u64, u64List } from './encode.js';
 import { flat } from './create.js';
-import { padBoxes } from './pages.js';
+import { boxRefsNeeded, padBoxes } from './pages.js';
 import { MAX_PROGRAM_OVERFLOW } from './programs.js';
 import type { Group, Num, PassportCtx, PayRuleSpec, ProfitSpec } from './types.js';
 import { arc2 } from './note.js';
@@ -447,9 +447,11 @@ export function closeStrategyGroup(
     ...a.ruleIds.map((r) => ({ appIndex: p, name: boxName(BOX.rule, a.sid, r) })),
     ...[...new Set([0, ...a.assets.map(Number)])].map((x) => cm(p, x)),
   ];
-  // Four real boxes at minimum (strategy, profit, loan, cm+0), which meets the
-  // read budget of any build this SDK bundles on its own. Members therefore do not
-  // pad themselves: the head is sized to the slot limit and cannot take more.
+  // Four real boxes at minimum (strategy, profit, loan, cm+0). That met the read budget up to 2.1.0; 2.1.1's
+  // 7,756 B draw needs five. Members do not pad themselves (the head is sized to the slot limit and cannot take
+  // more), so the group's empties join the reference list and ride wherever the slots are: the head, else a ping.
+  const need = boxRefsNeeded(MAX_PROGRAM_OVERFLOW, refs.length);
+  while (refs.length < need) refs.push({ appIndex: 0n, name: new Uint8Array(0) });
   const fassets = assetRefs(...a.assets);
   const head = Math.max(1, MAX_REFS_PER_TXN - fassets.length);
 
