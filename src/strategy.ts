@@ -103,9 +103,18 @@ export function openStrategy(
     refundBudget?: Num | undefined;
     /** Optional display name. See `strategyName` for what this is and is not. */
     name?: string | undefined;
+    /**
+     * Optional client marker written next to the name, e.g. `"sw"` for a Smart Wallet box. Code filters on this, never
+     * on the name (a user can type any name). A reader must check the note's sender is the owner. Since 0.11.0.
+     */
+    src?: string | undefined;
   },
 ): Transaction {
   const p = BigInt(ctx.passport);
+  const note: Record<string, string> = {
+    ...(a.name === undefined ? {} : { n: strategyName(a.name) }),
+    ...(a.src === undefined ? {} : { src: a.src }),
+  };
   return call(
     ctx,
     PASSPORT.open_strategy,
@@ -119,7 +128,7 @@ export function openStrategy(
       ],
       apps: [ctx.registry],
       assets: assetRefs(a.quoteAsset),
-      ...(a.name === undefined ? {} : { note: { n: strategyName(a.name) } }),
+      ...(Object.keys(note).length ? { note } : {}),
     },
   );
 }

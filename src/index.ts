@@ -55,6 +55,8 @@ export * as keeperPolicy from './keeper-policy.js';
 export * as folksDo from './folks-do.js';
 // v2.1 beta (2.1.0): owner farm ops on Alpha Arcade pools and Pact farms, and reading positions from the farms.
 export * as farm from './farm.js';
+// Smart Wallet: chart-box orders (limit and DCA boxes) on a stable-line v2 passport, mirroring smartwallet.py.
+export * as smartWallet from './smart-wallet.js';
 export * as manage from './manage.js';
 export * as teardown from './teardown.js';
 export * as programs from './programs.js';
