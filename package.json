@@ -1,7 +1,7 @@
 {
   "name": "@liquihog/defi-passport-sdk",
   "private": true,
-  "version": "0.11.0",
+  "version": "0.12.0",
   "description": "TypeScript SDK for LiquiHog DeFi Passport — create and manage a passport.",
   "type": "module",
   "main": "dist/index.js",
@@ -19,11 +19,12 @@
     "live-check": "tsc && node scripts/live-check.mjs",
     "check": "tsc && node scripts/check.mjs"
   },
-  "dependencies": {
-    "algosdk": "3.6.0"
+  "peerDependencies": {
+    "algosdk": "^3.6.0"
   },
   "devDependencies": {
     "@types/node": "^22",
+    "algosdk": "3.6.0",
     "typescript": "^5"
   }
 }

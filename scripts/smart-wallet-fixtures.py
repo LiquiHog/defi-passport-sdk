@@ -40,7 +40,8 @@ def state(st):
             "committed": {str(k): v for k, v in sorted(st.committed.items())}, "cmBoxes": s(st.cm_boxes),
             "opted": s(st.opted), "assets": {str(k): v for k, v in sorted(st.assets.items())},
             "gasLocked": st.gas_locked, "hasGasBox": st.has_gas_box, "nextSid": st.next_sid,
-            "routerAuto": st.router_auto, "isNew": st.new, "openSids": s(st.open_sids)}
+            "routerAuto": st.router_auto, "isNew": st.new, "openSids": s(st.open_sids),
+            "profitRouting": st.profit_routing}
 
 
 def box(o):
@@ -97,8 +98,13 @@ groups, st, sid = sw.setup_groups(SP, OWNER, 777, 2_000_000, boxes["limitBuy"], 
 cases["setup"] = {"order": "limitBuy", "app": 777, "version": 2_000_000, "line": 2_000, "ownerOptin": True,
                   "groups": [[txn(t) for t in g] for g in groups], "sid": sid, "state": state(st)}
 
-for key, order in [("placeDca", "dcaBuy"), ("placeSellUsdc", "limitSellUsdc")]:
-    st0 = existing()
+# placeNoProfit: a 1.0.x / 1.1.0 passport (no set_profit, walkthrough W1)
+# placeFull: the shared gas reserve is already at target, so the box locks nothing
+for key, order, kw in [("placeDca", "dcaBuy", {}), ("placeSellUsdc", "limitSellUsdc", {}),
+                       ("placeNoProfit", "limitBuy", {"profit_routing": False}),
+                       ("placeFull", "limitBuy", {"committed": {0: sw.GAS_RESERVE, 31566704: 0},
+                                                  "gas_locked": sw.GAS_RESERVE})]:
+    st0 = existing(**kw)
     before = state(st0)
     g, sid = sw.place_box_group(SP, OWNER, st0, boxes[order])
     cases[key] = {"order": order, "before": before, "group": [txn(t) for t in g], "sid": sid, "state": state(st0)}
@@ -115,6 +121,12 @@ before = state(st0)
 g = sw.cancel_box_group(SP, OWNER, st0, 3, [0], boxes["dcaBuy"], 300_000)
 cases["cancelLast"] = {"order": "dcaBuy", "sid": 3, "ruleIds": [0], "heldIn": 300_000, "before": before,
                        "group": [txn(t) for t in g], "state": state(st0)}
+# the same on a 1.0.x / 1.1.0 passport: no sp box to give back
+st0 = existing(committed={0: 400_000 + 300_000, 31566704: 0}, gas_locked=400_000, open_sids={3}, profit_routing=False)
+before = state(st0)
+g = sw.cancel_box_group(SP, OWNER, st0, 3, [0], boxes["dcaBuy"], 300_000)
+cases["cancelNoProfit"] = {"order": "dcaBuy", "sid": 3, "ruleIds": [0], "heldIn": 300_000, "before": before,
+                           "group": [txn(t) for t in g], "state": state(st0)}
 for key, optouts, assets in [("tidy", False, {31566704: 0}), ("tidyOptOuts", True, {31566704: 0}),
                              ("tidyHeld", True, {31566704: 5})]:
     st1 = existing(committed={0: 0, 31566704: 0}, cm_boxes={31566704}, gas_locked=0, has_gas_box=False,
@@ -123,6 +135,17 @@ for key, optouts, assets in [("tidy", False, {31566704: 0}), ("tidyOptOuts", Tru
     g = sw.tidy_group(SP, OWNER, st1, {31566704}, optouts=optouts)
     cases[key] = {"optOuts": optouts, "ownerAssets": [31566704], "before": before,
                   "group": [txn(t) for t in g], "state": state(st1)}
+
+# top-ups of the shared reserve: from a drained reserve (needs a payment), from a nearly full one (balance covers
+# it), and a full one ([])
+for key, kw in [("topupRefill", {"algo": 800_000}), ("topupFromBalance", {"gas_locked": 200_000,
+                 "committed": {0: 200_000, 31566704: 0}}), ("topupFull", {"gas_locked": sw.GAS_RESERVE,
+                 "committed": {0: sw.GAS_RESERVE, 31566704: 0}})]:
+    st1 = existing(**kw)
+    before = state(st1)
+    g = sw.topup_gas_group(SP, OWNER, st1)
+    cases[key] = {"before": before, "group": [txn(t) for t in g], "state": state(st1)}
+out["gasReserve"], out["gasLow"] = sw.GAS_RESERVE, sw.GAS_LOW
 
 out["onboarding"] = {k: sw.onboarding_cost(boxes[k]) for k in ("limitBuy", "dcaBuy")}
 

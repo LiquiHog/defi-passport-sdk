@@ -10,6 +10,7 @@
  *   setupGroups         prompt 2: link, then fund + first box (two groups, one signing request)
  *   placeBoxGroup       every later box: one approval
  *   cancelBoxGroup      close a box's strategy and send what it frees back to the owner
+ *   topupGasGroup       refill the wallet's one shared gas reserve (offer it below GAS_LOW)
  *   tidyGroup           once nothing is open: hand back the storage a close cannot free
  *
  * PRICES ARE QUOTE PER ONE BASE, in display units (USDC per FINITE), what the chart's y-axis shows. A green box buys
@@ -35,6 +36,7 @@ import {
   type Algodv2,
   type Transaction,
 } from 'algosdk';
+import { PASSPORT } from './abi.js';
 import { BOX, RuleType, UNLIMITED_REFUND_BUDGET } from './constants.js';
 import { depositAlgo } from './deposit.js';
 import { limitTail, readU64, schedTail } from './encode.js';
@@ -50,8 +52,17 @@ import type { Group, Num, PassportCtx } from './types.js';
 // ── costs (µALGO) ────────────────────────────────────────────────────────
 
 /** The keeper's gas refund per fill, with a margin: 24,000 measured for a limit fill and 22,000 per DCA buy on
- *  ALGO↔USDC (2026-12-08). Longer routes cost more; unused gas comes back when the boxes are cancelled. */
+ *  ALGO↔USDC (2026-12-08). Longer routes cost more. */
 export const GAS_PER_FILL = 25_000n;
+/**
+ * ONE SHARED GAS RESERVE per wallet (`p`+0), as passports use it (Manny, 2026-12-10): no per-box gas. Placing a box
+ * tops the reserve up to this target only when it is below it; every strategy on the passport draws on it. 10 fills'
+ * worth, so an occasional long multi-hop fill is covered too. A site may pass another target. It comes back only when
+ * the wallet is idle.
+ */
+export const GAS_RESERVE = 10n * GAS_PER_FILL;
+/** Below this, show "gas reserve low: top up" (`topupGasGroup`). */
+export const GAS_LOW = 3n * GAS_PER_FILL;
 /** The contract refuses a DCA spacing under 60 s. */
 export const MIN_INTERVAL = 60;
 export const DCA_DEFAULT_BUYS = 12;
@@ -75,6 +86,8 @@ const MBR_HEADER = boxMbr(9, 64);
 const MBR_CM = boxMbr(10, 8);
 const MBR_POS = boxMbr(9, 104);
 const MBR_PROFIT = boxMbr(10, 40);
+/** The sp+sid box exists only where profit routing does (not on 1.0.0–1.1.0). */
+const mbrProfit = (st: WalletState): bigint => (st.profitRouting === false ? 0n : MBR_PROFIT);
 const mbrRule = (tailLen: number): bigint => boxMbr(18, 32 + tailLen);
 
 // ── exact prices ─────────────────────────────────────────────────────────
@@ -201,7 +214,7 @@ export interface BoxOrder {
   assetOut: bigint;
   committed: bigint;
   tail: Uint8Array;
-  /** Expected keeper fills, for the gas estimate. */
+  /** Expected keeper fills (for the W7 tiny-order warning: `boxGas` against the order). */
   fills: number;
   label: string;
   /** The chart's right edge (an estimate for DCA). */
@@ -210,6 +223,7 @@ export interface BoxOrder {
   name: string;
 }
 
+/** Expected gas USE over the box's life (the W7 warning compares it with the order). Not what the box locks: gas is one shared reserve. */
 export const boxGas = (o: Pick<BoxOrder, 'fills'>): bigint => BigInt(o.fills) * GAS_PER_FILL;
 const g = (r: Ratio): string => ratioText(r, 12);
 
@@ -277,24 +291,6 @@ export function dcaBox(
   };
 }
 
-/**
- * Fills a box still expects, from its rule: what its share of the gas reserve still has to pay for.
- * Limit: ceil(held / min_fill) (1 if partial fills are off); DCA: ceil(held / batch).
- */
-export function remainingFills(stype: number, tail: Uint8Array, held: Num): number {
-  const h = BigInt(held);
-  if (h <= 0n) return 0;
-  if (stype === RuleType.Limit) {
-    const partial = readU64(tail, 32) & 1n, minFill = readU64(tail, 40);
-    return partial && minFill ? Number(ceilDiv(h, minFill)) : 1;
-  }
-  if (stype === RuleType.Schedule) {
-    const batch = readU64(tail, 0);
-    return batch ? Number(ceilDiv(h, batch)) : 0;
-  }
-  return 0;
-}
-
 // ── wallet state ─────────────────────────────────────────────────────────
 
 /**
@@ -330,12 +326,19 @@ export interface WalletState {
   policies?: Set<string> | undefined;
   /** The elected gas token, if any: `add_rule` then also reads its `p` box. */
   gasAsset?: bigint | undefined;
+  /**
+   * Whether the passport has `set_profit` (1.1.2 on, all of v2). On 1.0.x and 1.1.0 a box is placed without it: fills
+   * collect in the passport, and cancel withdraws them. Read from the program (`supports`), never from the version.
+   * Absent means true. Walkthrough W1, 2026-12-10.
+   */
+  profitRouting?: boolean | undefined;
 }
 
 export function freshWallet(app: Num): WalletState {
   return {
     app: BigInt(app), algo: 0n, minBalance: ACCOUNT_MIN, committed: new Map(), cmBoxes: new Set(), opted: new Set(),
     assets: new Map(), gasLocked: 0n, hasGasBox: false, nextSid: 1n, routerAuto: false, isNew: true, openSids: new Set(),
+    profitRouting: true,
   };
 }
 
@@ -371,8 +374,11 @@ export function walletStateFrom(a: {
   holdings: { assetId: Num; amount: Num }[];
   boxes: Map<string, Uint8Array>;
   globals: read.Globals;
+  /** The passport's approval program; omit to assume profit routing (see `supports`). */
+  program?: Uint8Array | undefined;
 }): WalletState {
   const st: WalletState = { ...freshWallet(a.app), algo: BigInt(a.amount), minBalance: BigInt(a.minBalance), isNew: false };
+  if (a.program) st.profitRouting = hasMethod(a.program, 'set_profit');
   for (const h of a.holdings) { st.opted.add(BigInt(h.assetId)); st.assets.set(BigInt(h.assetId), BigInt(h.amount)); }
   const cmHex = read.hex(TXT.encode(BOX.committed)), sHex = read.hex(TXT.encode(BOX.strategy));
   const busy = ['kp', BOX.farm, BOX.loan].map((x) => read.hex(TXT.encode(x)));
@@ -397,10 +403,34 @@ export function walletStateFrom(a: {
 /** `walletStateFrom`, read from algod. */
 export async function walletState(algod: Algodv2, app: Num): Promise<WalletState> {
   const id = BigInt(app);
-  const [info, globals, boxes] = await Promise.all([
+  const [info, globals, boxes, app_] = await Promise.all([
     algod.accountInformation(getApplicationAddress(id)).do(), read.globals(algod, id), read.boxes(algod, id),
+    algod.getApplicationByID(id).do(),
   ]);
-  return walletStateFrom({ app: id, amount: info.amount, minBalance: info.minBalance, holdings: info.assets ?? [], boxes, globals });
+  return walletStateFrom({
+    app: id, amount: info.amount, minBalance: info.minBalance, holdings: info.assets ?? [], boxes, globals,
+    program: app_.params?.approvalProgram,
+  });
+}
+
+/** Whether a program has an ABI method: its selector appears in the router's bytes. */
+export function hasMethod(program: Uint8Array, method: keyof typeof PASSPORT): boolean {
+  const sel = PASSPORT[method].getSelector();
+  outer: for (let i = 0; i + sel.length <= program.length; i++) {
+    for (let j = 0; j < sel.length; j++) if (program[i + j] !== sel[j]) continue outer;
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Whether a passport has an ABI method, read from its own program, never guessed from the version: a v1 passport may
+ * be any of 1.0.0–1.1.3, and they differ (`set_profit` only from 1.1.2).
+ */
+export async function supports(algod: Algodv2, app: Num, method: keyof typeof PASSPORT): Promise<boolean> {
+  const prog = (await algod.getApplicationByID(BigInt(app)).do()).params?.approvalProgram;
+  if (!prog) throw new Error(`app ${app}: no approval program`);
+  return hasMethod(prog, method);
 }
 
 /** Profit routing reaches the owner only if they hold the asset; otherwise proceeds stay in the wallet. */
@@ -436,19 +466,23 @@ export function createSmartWallet(a: CreateV2Args): [Group, Group] {
   return createVariantsV2(a);
 }
 
-/** The transactions that fund and place one box, updating `st`. */
-function boxTxns(c: Omit<PassportCtx, 'passport'>, st: WalletState, order: BoxOrder, ownerOptin: boolean): { txns: Transaction[]; sid: bigint } {
+/** The transactions that fund and place one box, updating `st`. The shared gas reserve is topped up to `gasReserve` only if it is below it. */
+function boxTxns(
+  c: Omit<PassportCtx, 'passport'>, st: WalletState, order: BoxOrder, ownerOptin: boolean, gasReserve: bigint = GAS_RESERVE,
+): { txns: Transaction[]; sid: bigint } {
   const ctx = ctxOf(c, st), sid = st.nextSid, txns: Transaction[] = [];
 
   // 1. what the wallet will need: storage for new boxes and opt-ins, gas, the order
   const optins = [...new Set([order.assetIn, order.assetOut])].filter((a) => a !== 0n && !st.opted.has(a));
   st.minBalance += OPTIN_MBR * BigInt(optins.length);
   for (const a of optins) st.opted.add(a);
-  const gas = boxGas(order);
-  if (!st.hasGasBox) { st.minBalance += MBR_POS; st.hasGasBox = true; }
-  commit(st, 0n, gas);
-  st.gasLocked += gas;
-  st.minBalance += MBR_HEADER + mbrRule(order.tail.length) + MBR_PROFIT;
+  const gas = gasReserve > st.gasLocked ? gasReserve - st.gasLocked : 0n; // top-up only; 0 when the reserve suffices
+  if (gas > 0n) {
+    if (!st.hasGasBox) { st.minBalance += MBR_POS; st.hasGasBox = true; }
+    commit(st, 0n, gas);
+    st.gasLocked += gas;
+  }
+  st.minBalance += MBR_HEADER + mbrRule(order.tail.length) + mbrProfit(st);
   commit(st, order.assetIn, order.committed);
   commit(st, order.assetOut, 0n);
 
@@ -474,10 +508,11 @@ function boxTxns(c: Omit<PassportCtx, 'passport'>, st: WalletState, order: BoxOr
   // 2. the calls, in the order the contract's checks need them
   for (const a of optins) txns.push(optIn(ctx, a));
   if (st.isNew && !st.routerAuto) { txns.push(setRouterAuto(ctx, true)); st.routerAuto = true; } // never override an owner's choice
-  txns.push(lock(ctx, { asset: 0, amount: gas }));
+  if (gas > 0n) txns.push(lock(ctx, { asset: 0, amount: gas }));
   txns.push(openStrategy(ctx, { sid, type: order.stype, quoteAsset: 0, quoteAmount: 0, refundBudget: UNLIMITED_REFUND_BUDGET, name: order.name, src: SRC_SW }));
   txns.push(addRule(ctx, { sid, ruleId: 0, assetA: order.assetIn, committedA: order.committed, assetB: order.assetOut, committedB: 0, tail: order.tail }));
-  txns.push(setProfit(ctx, { sid, kind: 'owner', mode: 'rate', value: RATE_ALL }));
+  // 1.0.x / 1.1.0 have no set_profit: fills stay in the passport
+  if (st.profitRouting !== false) txns.push(setProfit(ctx, { sid, kind: 'owner', mode: 'rate', value: RATE_ALL }));
   txns.push(refundReserveRefs(ctx, st.gasAsset));
   st.openSids.add(sid);
   st.nextSid += 1n;
@@ -492,20 +527,39 @@ function boxTxns(c: Omit<PassportCtx, 'passport'>, st: WalletState, order: BoxOr
  */
 export function setupGroups(
   c: Omit<PassportCtx, 'passport'>,
-  a: { app: Num; version: Num; line: Num; order: BoxOrder; ownerOptin?: boolean },
+  a: { app: Num; version: Num; line: Num; order: BoxOrder; ownerOptin?: boolean; gasReserve?: Num },
 ): { groups: [Group, Group]; state: WalletState; sid: bigint } {
   const st = freshWallet(a.app);
-  const box = boxTxns(c, st, a.order, a.ownerOptin ?? false);
+  const box = boxTxns(c, st, a.order, a.ownerOptin ?? false, BigInt(a.gasReserve ?? GAS_RESERVE));
   const link = linkGroup({ owner: c.owner, registry: c.registry, passport: a.app, version: a.version, line: a.line, params: c.params });
   return { groups: [link, assignGroupID(box.txns)], state: st, sid: box.sid };
 }
 
 /** Every later box: one group, one approval. `st` from `walletState`; it is updated. */
 export function placeBoxGroup(
-  c: Omit<PassportCtx, 'passport'>, st: WalletState, order: BoxOrder, o: { ownerOptin?: boolean } = {},
+  c: Omit<PassportCtx, 'passport'>, st: WalletState, order: BoxOrder, o: { ownerOptin?: boolean; gasReserve?: Num } = {},
 ): { group: Group; sid: bigint } {
-  const box = boxTxns(c, st, order, o.ownerOptin ?? false);
+  const box = boxTxns(c, st, order, o.ownerOptin ?? false, BigInt(o.gasReserve ?? GAS_RESERVE));
   return { group: assignGroupID(box.txns), sid: box.sid };
+}
+
+/**
+ * Refill the shared gas reserve to `target`: `[deposit of the shortfall, lock(0, top-up)]`, one approval. Fills drain
+ * the reserve between box placements, and a Smart Wallet keeps no spare balance for the keeper's gas top-up policy to
+ * draw on, so offer this when the reserve is below `GAS_LOW` (a box placement tops up anyway). Returns [] when the
+ * reserve already meets the target. `st` is updated.
+ */
+export function topupGasGroup(c: Omit<PassportCtx, 'passport'>, st: WalletState, target: Num = GAS_RESERVE): Group {
+  const goal = BigInt(target), top = goal > st.gasLocked ? goal - st.gasLocked : 0n;
+  if (top === 0n) return [];
+  const ctx = ctxOf(c, st), txns: Transaction[] = [];
+  if (!st.hasGasBox) { st.minBalance += MBR_POS; st.hasGasBox = true; }
+  commit(st, 0n, top);
+  st.gasLocked += top;
+  const short = -free(st, 0);
+  if (short > 0n) { txns.push(depositAlgo(ctx, short)); st.algo += short; }
+  txns.push(lock(ctx, { asset: 0, amount: top }));
+  return assignGroupID(txns);
 }
 
 /**
@@ -515,10 +569,9 @@ export function placeBoxGroup(
  * rule is gone). Fill proceeds already went to the owner through profit routing. `order` needs only the box's type,
  * assets and tail (read back from chain for an old box).
  *
- * THE GAS RESERVE IS ONE POOL SHARED BY EVERY STRATEGY AND KEEPER POLICY ON THE PASSPORT. With anything else still
- * using it (another strategy of any kind or client, a keeper policy, a joined farm), only this box's unused share comes
- * back (`remainingFills × GAS_PER_FILL`, capped by the reserve). Only when nothing else uses it does the whole reserve
- * come back, with its box. Every storage deposit the close frees is
+ * THE GAS RESERVE IS ONE SHARED POOL (`p`+0), as in every passport: a cancel leaves it alone while anything on the
+ * passport can still use it (another strategy of any kind or client, a keeper policy, a joined farm, a loan). Only when
+ * the passport is idle does the whole reserve come back, with its box. Every storage deposit the close frees is
  * withdrawn in the same group; what it cannot free is `tidyGroup`'s job.
  */
 export function cancelBoxGroup(
@@ -529,18 +582,14 @@ export function cancelBoxGroup(
   const mb0 = st.minBalance;
   const txns = ungrouped([...closeStrategyGroup(ctx, { sid, ruleIds: a.ruleIds, assets: [order.assetIn, order.assetOut] })]);
   release(st, order.assetIn, held);
-  st.minBalance -= MBR_HEADER + mbrRule(order.tail.length) * BigInt(a.ruleIds.length) + MBR_PROFIT;
+  st.minBalance -= MBR_HEADER + mbrRule(order.tail.length) * BigInt(a.ruleIds.length) + mbrProfit(st);
   st.openSids.delete(sid);
   let algoOut = order.assetIn === 0n ? held : 0n;
   if (order.assetIn !== 0n && held > 0n) {
     txns.push(withdraw(ctx, { asset: order.assetIn, amount: held }));
     st.assets.set(order.assetIn, (st.assets.get(order.assetIn) ?? 0n) - held);
   }
-  let gas = st.gasLocked;
-  if (!idle(st)) {
-    const share = BigInt(remainingFills(order.stype, order.tail, held)) * GAS_PER_FILL;
-    gas = share < st.gasLocked ? share : st.gasLocked;
-  }
+  const gas = idle(st) ? st.gasLocked : 0n;
   if (gas > 0n) {
     txns.push(unlock(ctx, { asset: 0, amount: gas }));
     release(st, 0n, gas);
@@ -563,7 +612,7 @@ export function cancelBoxGroup(
  *     that the owner holds. Pass true only for a wallet that is Smart-Wallet-only (every strategy ever opened on it
  *     carries `src: "sw"`): on a passport also run from the passport site an opt-in may be one the owner wants.
  *
- * The passport itself (1.884 ALGO, and the registry entry) stays until the owner closes the wallet.
+ * The passport itself (1.884 ALGO, and the registry entry) is held while the wallet exists: there is no close flow (W9).
  */
 export function tidyGroup(
   c: Omit<PassportCtx, 'passport'>, st: WalletState, a: { ownerAssets: Iterable<Num>; optOuts?: boolean },
@@ -595,10 +644,14 @@ export function tidyGroup(
   return assignGroupID(txns);
 }
 
-/** What the first-run sheet shows, in µALGO. Everything but fees and the gas actually spent comes back on close. */
+/**
+ * What the first-run sheet shows, in µALGO. `ofWhichGas` is the shared reserve's first top-up. Everything but fees and
+ * the gas actually spent comes back when the boxes are cancelled; the creator lock and registry entry are held while
+ * the wallet exists (W9).
+ */
 export function onboardingCost(order: BoxOrder): { creatorLocked: bigint; registryBoxes: bigint; walletDeposit: bigint; ofWhichOrder: bigint; ofWhichGas: bigint } {
   const st = freshWallet(1);
   const zero = { fee: 1000n, minFee: 1000n, firstValid: 1n, lastValid: 2n, genesisID: 'x', genesisHash: new Uint8Array(32), flatFee: true };
   boxTxns({ algod: null as unknown as Algodv2, registry: 1, params: zero, owner: encodeAddress(new Uint8Array(32)) }, st, order, false);
-  return { creatorLocked: CREATOR_MBR, registryBoxes: REGISTRY_BOXES, walletDeposit: st.algo, ofWhichOrder: order.assetIn === 0n ? order.committed : 0n, ofWhichGas: boxGas(order) };
+  return { creatorLocked: CREATOR_MBR, registryBoxes: REGISTRY_BOXES, walletDeposit: st.algo, ofWhichOrder: order.assetIn === 0n ? order.committed : 0n, ofWhichGas: st.gasLocked };
 }

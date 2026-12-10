@@ -40,7 +40,7 @@ function stateFrom(s: any): sw.WalletState {
     app: BigInt(s.app), algo: BigInt(s.algo), minBalance: BigInt(s.minBalance), committed: big(s.committed),
     cmBoxes: new Set(s.cmBoxes.map(BigInt)), opted: new Set(s.opted.map(BigInt)), assets: big(s.assets),
     gasLocked: BigInt(s.gasLocked), hasGasBox: s.hasGasBox, nextSid: BigInt(s.nextSid), routerAuto: s.routerAuto,
-    isNew: s.isNew, openSids: new Set(s.openSids.map(BigInt)),
+    isNew: s.isNew, openSids: new Set(s.openSids.map(BigInt)), profitRouting: s.profitRouting,
   };
 }
 function stateOut(st: sw.WalletState) {
@@ -49,7 +49,7 @@ function stateOut(st: sw.WalletState) {
   return {
     app: Number(st.app), algo: Number(st.algo), minBalance: Number(st.minBalance), committed: m(st.committed), cmBoxes: s(st.cmBoxes),
     opted: s(st.opted), assets: m(st.assets), gasLocked: Number(st.gasLocked), hasGasBox: st.hasGasBox, nextSid: Number(st.nextSid),
-    routerAuto: st.routerAuto, isNew: st.isNew, openSids: s(st.openSids),
+    routerAuto: st.routerAuto, isNew: st.isNew, openSids: s(st.openSids), profitRouting: st.profitRouting !== false,
   };
 }
 
@@ -142,7 +142,7 @@ test('setup: link group and first box group match the reference', () => {
   assert.ok(groups[1].some((t) => t.applicationCall && hex(t.applicationCall.appArgs[0]!) === hex(abi.PASSPORT.set_router_auto.getSelector())));
 });
 
-for (const key of ['placeDca', 'placeSellUsdc']) {
+for (const key of ['placeDca', 'placeSellUsdc', 'placeNoProfit', 'placeFull']) {
   test(`a later box on an existing passport (${key}) matches the reference`, () => {
     const c = F.cases[key], st = stateFrom(c.before);
     const { group, sid } = sw.placeBoxGroup(C, st, boxes[c.order]!);
@@ -154,7 +154,7 @@ for (const key of ['placeDca', 'placeSellUsdc']) {
   });
 }
 
-for (const key of ['cancelShared', 'cancelLast']) {
+for (const key of ['cancelShared', 'cancelLast', 'cancelNoProfit']) {
   test(`cancel (${key}) matches the reference`, () => {
     const c = F.cases[key], st = stateFrom(c.before);
     const group = sw.cancelBoxGroup(C, st, { sid: c.sid, ruleIds: c.ruleIds, order: boxes[c.order]!, heldIn: c.heldIn });
@@ -172,15 +172,31 @@ for (const key of ['tidy', 'tidyOptOuts', 'tidyHeld']) {
   });
 }
 
-test('keeper policies, farms and loans keep the gas reserve: a cancel returns only its share, and tidy refuses', () => {
+const UNLOCK = hex(abi.PASSPORT.unlock.getSelector()), LOCK = hex(abi.PASSPORT.lock.getSelector());
+const calls = (g: Transaction[], sel: string) => g.filter((t) => t.applicationCall && hex(t.applicationCall.appArgs[0]!) === sel);
+
+test('keeper policies, farms and loans keep the gas reserve: a cancel leaves it alone, and tidy refuses', () => {
   const c = F.cases.cancelLast, st = stateFrom(c.before);
   st.policies = new Set(['6b700000000000000001']);
   const group = sw.cancelBoxGroup(C, st, { sid: c.sid, ruleIds: c.ruleIds, order: boxes[c.order]!, heldIn: c.heldIn });
-  const unlocks = group.filter((t) => t.applicationCall && hex(t.applicationCall.appArgs[0]!) === hex(abi.PASSPORT.unlock.getSelector()));
-  assert.equal(unlocks.length, 1);
-  assert.equal(hex(unlocks[0]!.applicationCall!.appArgs[2]!), (BigInt(sw.remainingFills(1, boxes.dcaBuy!.tail, c.heldIn)) * sw.GAS_PER_FILL).toString(16).padStart(16, '0'));
+  assert.equal(calls(group, UNLOCK).length, 0);
+  assert.equal(st.gasLocked, BigInt(c.before.gasLocked));
   assert.equal(st.hasGasBox, true);
   assert.throws(() => sw.tidyGroup(C, st, { ownerAssets: [] }), /keeper policies/);
+});
+
+test('a passport without set_profit (1.0.x / 1.1.0) gets no set_profit call; one with it does', () => {
+  const SET = hex(abi.PASSPORT.set_profit.getSelector());
+  const calls = (g: Transaction[]) => g.filter((t) => t.applicationCall && hex(t.applicationCall.appArgs[0]!) === SET).length;
+  assert.equal(calls(sw.placeBoxGroup(C, stateFrom(F.cases.placeNoProfit.before), boxes.limitBuy!).group), 0);
+  assert.equal(calls(sw.placeBoxGroup(C, stateFrom(F.cases.placeDca.before), boxes.dcaBuy!).group), 1);
+  // read from the program bytes: the selector anywhere in it
+  const sel = abi.PASSPORT.set_profit.getSelector();
+  assert.equal(sw.hasMethod(new Uint8Array([6, 0x80, 4, ...sel, 0x36]), 'set_profit'), true);
+  assert.equal(sw.hasMethod(new Uint8Array([6, 0x80, 4, ...sel.slice(0, 3), 0x36]), 'set_profit'), false);
+  const base = { app: 777, amount: 1, minBalance: 1, holdings: [], boxes: new Map(), globals: {} };
+  assert.equal(sw.walletStateFrom({ ...base, program: new Uint8Array([6, ...sel]) }).profitRouting, true);
+  assert.equal(sw.walletStateFrom({ ...base, program: new Uint8Array([6, 1, 2, 3, 4]) }).profitRouting, false);
 });
 
 test('tidy refuses while anything is open', () => {
@@ -188,7 +204,7 @@ test('tidy refuses while anything is open', () => {
   assert.throws(() => sw.tidyGroup(C, st, { ownerAssets: [] }), /still open/);
 });
 
-test('first-run costs match the reference (and the brief: 0.7662 and 1.2694 ALGO deposits)', () => {
+test('first-run costs match the reference (0.9162 and 1.2194 ALGO deposits, with the shared 0.25 ALGO gas reserve)', () => {
   for (const k of ['limitBuy', 'dcaBuy']) {
     const c = sw.onboardingCost(boxes[k]!), r = F.onboarding[k];
     assert.deepEqual(
@@ -196,16 +212,34 @@ test('first-run costs match the reference (and the brief: 0.7662 and 1.2694 ALGO
       r, k,
     );
   }
-  assert.equal(sw.onboardingCost(boxes.limitBuy!).walletDeposit, 766_200n);
-  assert.equal(sw.onboardingCost(boxes.dcaBuy!).walletDeposit, 1_269_400n);
+  assert.equal(sw.onboardingCost(boxes.limitBuy!).walletDeposit, 916_200n);
+  assert.equal(sw.onboardingCost(boxes.dcaBuy!).walletDeposit, 1_219_400n);
 });
 
-test('remainingFills: limit by min_fill, DCA by batch', () => {
-  assert.equal(sw.remainingFills(4, boxes.limitBuy!.tail, 150_000), 2);
-  assert.equal(sw.remainingFills(4, boxes.limitWhole!.tail, 5), 1);
-  assert.equal(sw.remainingFills(1, boxes.dcaBuy!.tail, 50_001), 2);
-  assert.equal(sw.remainingFills(1, boxes.dcaBuy!.tail, 0), 0);
+test('one shared gas reserve: the first box tops it up, a second locks nothing, another strategy’s cancel keeps it', () => {
+  assert.equal(sw.GAS_RESERVE, BigInt(F.gasReserve));
+  assert.equal(sw.GAS_LOW, BigInt(F.gasLow));
+  const st = stateFrom(F.cases.placeDca.before);
+  const first = sw.placeBoxGroup(C, st, boxes.dcaBuy!).group;
+  assert.equal(calls(first, LOCK).length, 1);
+  assert.equal(st.gasLocked, sw.GAS_RESERVE);
+  const second = sw.placeBoxGroup(C, st, boxes.limitBuy!).group;
+  assert.equal(calls(second, LOCK).length, 0);
+  assert.equal(st.gasLocked, sw.GAS_RESERVE);
+  // a site may pass its own target
+  const st2 = stateFrom(F.cases.placeDca.before);
+  sw.placeBoxGroup(C, st2, boxes.dcaBuy!, { gasReserve: 400_000 });
+  assert.equal(st2.gasLocked, 400_000n);
 });
+
+for (const key of ['topupRefill', 'topupFromBalance', 'topupFull']) {
+  test(`gas top-up (${key}) matches the reference`, () => {
+    const c = F.cases[key], st = stateFrom(c.before);
+    const group = sw.topupGasGroup(C, st);
+    if (c.group.length) sameGroup(group, c.group, key); else assert.deepEqual(group, []);
+    assert.deepEqual(stateOut(st), c.state);
+  });
+}
 
 test('walletStateFrom reads open strategies, committed funds, the gas box and the elected gas token', () => {
   const u = (n: number) => { const b = new Uint8Array(8); new DataView(b.buffer).setBigUint64(0, BigInt(n)); return b; };
