@@ -93,9 +93,8 @@ const MBR_POS = boxMbr(9, 104);
 const MBR_PROFIT = boxMbr(10, 40);
 /** The sp+sid box exists only where profit routing does (not on 1.0.0–1.1.0): what placing a box or grid adds. */
 const mbrProfit = (st: WalletState): bigint => (st.profitRouting === false ? 0n : MBR_PROFIT);
-/** What closing `sid` frees for its sp box: only if the box exists (read from the chain when known). */
-const mbrProfitOf = (st: WalletState, sid: bigint): bigint =>
-  (st.profitSids ? st.profitSids.has(sid) : st.profitRouting !== false) ? MBR_PROFIT : 0n;
+/** What closing `sid` frees for its sp box: only if the box exists. Unknown counts as none (the safe side). */
+const mbrProfitOf = (st: WalletState, sid: bigint): bigint => (st.profitSids?.has(sid) ? MBR_PROFIT : 0n);
 const mbrRule = (tailLen: number): bigint => boxMbr(18, 32 + tailLen);
 
 // ── exact prices ─────────────────────────────────────────────────────────
@@ -341,9 +340,11 @@ export interface WalletState {
    */
   profitRouting?: boolean | undefined;
   /**
-   * The strategies that HAVE a profit-routing box (`sp`+sid), as `walletStateFrom` reads them. A strategy opened
-   * elsewhere may have none even where the passport has `set_profit`, and a close frees only what exists. Absent (a
-   * hand-built state): every strategy is assumed to have one wherever `profitRouting` holds. Since 0.13.1.
+   * The strategies that HAVE a profit-routing box (`sp`+sid), as `walletStateFrom` reads them; `freshWallet` starts it
+   * empty and placements add to it. A strategy opened elsewhere may have none even where the passport has
+   * `set_profit`, and a close frees only what exists. Absent (a hand-built state) counts as none: a box not counted only
+   * leaves its 22,500 µALGO free for the next sweep, where counting one that isn't there would revert the cancel.
+   * Since 0.13.1 (absent = none since 0.13.2).
    */
   profitSids?: Set<bigint> | undefined;
 }
@@ -352,7 +353,7 @@ export function freshWallet(app: Num): WalletState {
   return {
     app: BigInt(app), algo: 0n, minBalance: ACCOUNT_MIN, committed: new Map(), cmBoxes: new Set(), opted: new Set(),
     assets: new Map(), gasLocked: 0n, hasGasBox: false, nextSid: 1n, routerAuto: false, isNew: true, openSids: new Set(),
-    profitRouting: true,
+    profitRouting: true, profitSids: new Set(),
   };
 }
 

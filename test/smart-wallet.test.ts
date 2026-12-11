@@ -40,7 +40,7 @@ function stateFrom(s: any): sw.WalletState {
     app: BigInt(s.app), algo: BigInt(s.algo), minBalance: BigInt(s.minBalance), committed: big(s.committed),
     cmBoxes: new Set(s.cmBoxes.map(BigInt)), opted: new Set(s.opted.map(BigInt)), assets: big(s.assets),
     gasLocked: BigInt(s.gasLocked), hasGasBox: s.hasGasBox, nextSid: BigInt(s.nextSid), routerAuto: s.routerAuto,
-    isNew: s.isNew, openSids: new Set(s.openSids.map(BigInt)), profitRouting: s.profitRouting,
+    isNew: s.isNew, openSids: new Set(s.openSids.map(BigInt)), profitRouting: s.profitRouting, profitSids: new Set(s.profitSids.map(BigInt)),
   };
 }
 function stateOut(st: sw.WalletState) {
@@ -49,7 +49,7 @@ function stateOut(st: sw.WalletState) {
   return {
     app: Number(st.app), algo: Number(st.algo), minBalance: Number(st.minBalance), committed: m(st.committed), cmBoxes: s(st.cmBoxes),
     opted: s(st.opted), assets: m(st.assets), gasLocked: Number(st.gasLocked), hasGasBox: st.hasGasBox, nextSid: Number(st.nextSid),
-    routerAuto: st.routerAuto, isNew: st.isNew, openSids: s(st.openSids), profitRouting: st.profitRouting !== false,
+    routerAuto: st.routerAuto, isNew: st.isNew, openSids: s(st.openSids), profitRouting: st.profitRouting !== false, profitSids: s(st.profitSids ?? new Set()),
   };
 }
 

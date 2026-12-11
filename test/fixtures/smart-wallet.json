@@ -398,7 +398,10 @@
     "openSids": [
      1
     ],
-    "profitRouting": true
+    "profitRouting": true,
+    "profitSids": [
+     1
+    ]
    }
   },
   "placeDca": {
@@ -430,7 +433,11 @@
      1,
      2
     ],
-    "profitRouting": true
+    "profitRouting": true,
+    "profitSids": [
+     1,
+     2
+    ]
    },
    "group": [
     {
@@ -600,7 +607,12 @@
      2,
      3
     ],
-    "profitRouting": true
+    "profitRouting": true,
+    "profitSids": [
+     1,
+     2,
+     3
+    ]
    }
   },
   "placeSellUsdc": {
@@ -632,7 +644,11 @@
      1,
      2
     ],
-    "profitRouting": true
+    "profitRouting": true,
+    "profitSids": [
+     1,
+     2
+    ]
    },
    "group": [
     {
@@ -811,7 +827,12 @@
      2,
      3
     ],
-    "profitRouting": true
+    "profitRouting": true,
+    "profitSids": [
+     1,
+     2,
+     3
+    ]
    }
   },
   "placeNoProfit": {
@@ -843,7 +864,8 @@
      1,
      2
     ],
-    "profitRouting": false
+    "profitRouting": false,
+    "profitSids": []
    },
    "group": [
     {
@@ -982,7 +1004,8 @@
      2,
      3
     ],
-    "profitRouting": false
+    "profitRouting": false,
+    "profitSids": []
    }
   },
   "placeFull": {
@@ -1014,7 +1037,11 @@
      1,
      2
     ],
-    "profitRouting": true
+    "profitRouting": true,
+    "profitSids": [
+     1,
+     2
+    ]
    },
    "group": [
     {
@@ -1156,7 +1183,12 @@
      2,
      3
     ],
-    "profitRouting": true
+    "profitRouting": true,
+    "profitSids": [
+     1,
+     2,
+     3
+    ]
    }
   },
   "cancelShared": {
@@ -1193,7 +1225,11 @@
      1,
      2
     ],
-    "profitRouting": true
+    "profitRouting": true,
+    "profitSids": [
+     1,
+     2
+    ]
    },
    "group": [
     {
@@ -1285,7 +1321,10 @@
     "openSids": [
      2
     ],
-    "profitRouting": true
+    "profitRouting": true,
+    "profitSids": [
+     2
+    ]
    }
   },
   "cancelLast": {
@@ -1321,7 +1360,10 @@
     "openSids": [
      3
     ],
-    "profitRouting": true
+    "profitRouting": true,
+    "profitSids": [
+     3
+    ]
    },
    "group": [
     {
@@ -1434,7 +1476,8 @@
     "routerAuto": false,
     "isNew": false,
     "openSids": [],
-    "profitRouting": true
+    "profitRouting": true,
+    "profitSids": []
    }
   },
   "cancelNoProfit": {
@@ -1470,7 +1513,8 @@
     "openSids": [
      3
     ],
-    "profitRouting": false
+    "profitRouting": false,
+    "profitSids": []
    },
    "group": [
     {
@@ -1583,7 +1627,8 @@
     "routerAuto": false,
     "isNew": false,
     "openSids": [],
-    "profitRouting": false
+    "profitRouting": false,
+    "profitSids": []
    }
   },
   "tidy": {
@@ -1614,7 +1659,8 @@
     "routerAuto": false,
     "isNew": false,
     "openSids": [],
-    "profitRouting": true
+    "profitRouting": true,
+    "profitSids": []
    },
    "group": [
     {
@@ -1685,7 +1731,8 @@
     "routerAuto": false,
     "isNew": false,
     "openSids": [],
-    "profitRouting": true
+    "profitRouting": true,
+    "profitSids": []
    }
   },
   "tidyOptOuts": {
@@ -1716,7 +1763,8 @@
     "routerAuto": false,
     "isNew": false,
     "openSids": [],
-    "profitRouting": true
+    "profitRouting": true,
+    "profitSids": []
    },
    "group": [
     {
@@ -1806,7 +1854,8 @@
     "routerAuto": false,
     "isNew": false,
     "openSids": [],
-    "profitRouting": true
+    "profitRouting": true,
+    "profitSids": []
    }
   },
   "tidyHeld": {
@@ -1837,7 +1886,8 @@
     "routerAuto": false,
     "isNew": false,
     "openSids": [],
-    "profitRouting": true
+    "profitRouting": true,
+    "profitSids": []
    },
    "group": [
     {
@@ -1908,7 +1958,8 @@
     "routerAuto": false,
     "isNew": false,
     "openSids": [],
-    "profitRouting": true
+    "profitRouting": true,
+    "profitSids": []
    }
   },
   "topupRefill": {
@@ -1939,7 +1990,11 @@
      1,
      2
     ],
-    "profitRouting": true
+    "profitRouting": true,
+    "profitSids": [
+     1,
+     2
+    ]
    },
    "group": [
     {
@@ -2006,7 +2061,11 @@
      1,
      2
     ],
-    "profitRouting": true
+    "profitRouting": true,
+    "profitSids": [
+     1,
+     2
+    ]
    }
   },
   "topupFromBalance": {
@@ -2037,7 +2096,11 @@
      1,
      2
     ],
-    "profitRouting": true
+    "profitRouting": true,
+    "profitSids": [
+     1,
+     2
+    ]
    },
    "group": [
     {
@@ -2096,7 +2159,11 @@
      1,
      2
     ],
-    "profitRouting": true
+    "profitRouting": true,
+    "profitSids": [
+     1,
+     2
+    ]
    }
   },
   "topupFull": {
@@ -2127,7 +2194,11 @@
      1,
      2
     ],
-    "profitRouting": true
+    "profitRouting": true,
+    "profitSids": [
+     1,
+     2
+    ]
    },
    "group": [],
    "state": {
@@ -2157,7 +2228,11 @@
      1,
      2
     ],
-    "profitRouting": true
+    "profitRouting": true,
+    "profitSids": [
+     1,
+     2
+    ]
    }
   },
   "placeSellFresh": {
@@ -2183,7 +2258,11 @@
      1,
      2
     ],
-    "profitRouting": true
+    "profitRouting": true,
+    "profitSids": [
+     1,
+     2
+    ]
    },
    "group": [
     {
@@ -2383,7 +2462,12 @@
      2,
      3
     ],
-    "profitRouting": true
+    "profitRouting": true,
+    "profitSids": [
+     1,
+     2,
+     3
+    ]
    }
   },
   "placeGrid6": {
@@ -2415,7 +2499,11 @@
      1,
      2
     ],
-    "profitRouting": true
+    "profitRouting": true,
+    "profitSids": [
+     1,
+     2
+    ]
    },
    "groups": [
     [
@@ -2685,7 +2773,12 @@
      2,
      3
     ],
-    "profitRouting": true
+    "profitRouting": true,
+    "profitSids": [
+     1,
+     2,
+     3
+    ]
    },
    "ownerOptin": [],
    "existingSid": null,
@@ -2720,7 +2813,11 @@
      1,
      2
     ],
-    "profitRouting": true
+    "profitRouting": true,
+    "profitSids": [
+     1,
+     2
+    ]
    },
    "groups": [
     [
@@ -3207,7 +3304,12 @@
      2,
      3
     ],
-    "profitRouting": true
+    "profitRouting": true,
+    "profitSids": [
+     1,
+     2,
+     3
+    ]
    },
    "ownerOptin": [
     1234567
@@ -3244,7 +3346,8 @@
      1,
      2
     ],
-    "profitRouting": false
+    "profitRouting": false,
+    "profitSids": []
    },
    "groups": [
     [
@@ -3492,7 +3595,8 @@
      2,
      3
     ],
-    "profitRouting": false
+    "profitRouting": false,
+    "profitSids": []
    },
    "ownerOptin": [],
    "existingSid": null,
@@ -3528,7 +3632,12 @@
      2,
      3
     ],
-    "profitRouting": true
+    "profitRouting": true,
+    "profitSids": [
+     1,
+     2,
+     3
+    ]
    },
    "groups": [
     [
@@ -3651,7 +3760,12 @@
      2,
      3
     ],
-    "profitRouting": true
+    "profitRouting": true,
+    "profitSids": [
+     1,
+     2,
+     3
+    ]
    },
    "ownerOptin": [],
    "existingSid": 3,
@@ -3919,7 +4033,10 @@
     "openSids": [
      1
     ],
-    "profitRouting": true
+    "profitRouting": true,
+    "profitSids": [
+     1
+    ]
    }
   },
   "cancelGrid": {
@@ -4046,7 +4163,12 @@
      2,
      3
     ],
-    "profitRouting": true
+    "profitRouting": true,
+    "profitSids": [
+     1,
+     2,
+     3
+    ]
    },
    "group": [
     {
@@ -4169,7 +4291,11 @@
      1,
      2
     ],
-    "profitRouting": true
+    "profitRouting": true,
+    "profitSids": [
+     1,
+     2
+    ]
    }
   },
   "cancelGridIdle": {
@@ -4294,7 +4420,10 @@
     "openSids": [
      3
     ],
-    "profitRouting": true
+    "profitRouting": true,
+    "profitSids": [
+     3
+    ]
    },
    "group": [
     {
@@ -4431,7 +4560,8 @@
     "routerAuto": false,
     "isNew": false,
     "openSids": [],
-    "profitRouting": true
+    "profitRouting": true,
+    "profitSids": []
    }
   },
   "cancelGridNoSweep": {
@@ -4558,7 +4688,12 @@
      2,
      3
     ],
-    "profitRouting": true
+    "profitRouting": true,
+    "profitSids": [
+     1,
+     2,
+     3
+    ]
    },
    "group": [
     {
@@ -4681,7 +4816,11 @@
      1,
      2
     ],
-    "profitRouting": true
+    "profitRouting": true,
+    "profitSids": [
+     1,
+     2
+    ]
    }
   },
   "collectGrid": {
@@ -4712,7 +4851,11 @@
      1,
      2
     ],
-    "profitRouting": true
+    "profitRouting": true,
+    "profitSids": [
+     1,
+     2
+    ]
    },
    "profit": {
     "31566704": 7900,
@@ -4788,7 +4931,11 @@
      1,
      2
     ],
-    "profitRouting": true
+    "profitRouting": true,
+    "profitSids": [
+     1,
+     2
+    ]
    }
   },
   "collectNothing": {
@@ -4819,7 +4966,11 @@
      1,
      2
     ],
-    "profitRouting": true
+    "profitRouting": true,
+    "profitSids": [
+     1,
+     2
+    ]
    },
    "group": [],
    "state": {
@@ -4849,7 +5000,11 @@
      1,
      2
     ],
-    "profitRouting": true
+    "profitRouting": true,
+    "profitSids": [
+     1,
+     2
+    ]
    }
   },
   "collectKeeperPolicy": {

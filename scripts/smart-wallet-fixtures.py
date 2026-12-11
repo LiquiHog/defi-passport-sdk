@@ -41,7 +41,7 @@ def state(st):
             "opted": s(st.opted), "assets": {str(k): v for k, v in sorted(st.assets.items())},
             "gasLocked": st.gas_locked, "hasGasBox": st.has_gas_box, "nextSid": st.next_sid,
             "routerAuto": st.router_auto, "isNew": st.new, "openSids": s(st.open_sids),
-            "profitRouting": st.profit_routing}
+            "profitRouting": st.profit_routing, "profitSids": s(st.profit_sids)}
 
 
 def box(o):
@@ -57,6 +57,8 @@ def existing(**kw):
                         router_auto=False, new=False, open_sids={1, 2})
     for k, v in kw.items():
         setattr(st, k, v)
+    if "profit_sids" not in kw:      # a Smart Wallet's strategies carry an sp box wherever set_profit exists
+        st.profit_sids = set(st.open_sids) if st.profit_routing else set()
     return st
 
 
