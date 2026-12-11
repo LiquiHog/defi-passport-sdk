@@ -486,8 +486,19 @@ function boxTxns(
   commit(st, order.assetIn, order.committed);
   commit(st, order.assetOut, 0n);
 
+  // ALGO first (it pays the opt-ins' storage), then the wallet's opt-ins, THEN the ASA deposit: an asset transfer to a
+  // wallet not yet opted in is refused, so a sell box on a fresh wallet failed before 0.12.1.
   const algoShort = -free(st, 0);
   if (algoShort > 0n) { txns.push(depositAlgo(ctx, algoShort)); st.algo += algoShort; }
+  if (ownerOptin) {
+    txns.push(makeAssetTransferTxnWithSuggestedParamsFromObject({
+      sender: ctx.owner, receiver: ctx.owner, assetIndex: order.assetOut, amount: 0n, suggestedParams: ctx.params,
+      note: arc2('owner_optin', { a: order.assetOut }),
+    }));
+  }
+
+  // 2. the calls, in the order the contract's checks need them
+  for (const a of optins) txns.push(optIn(ctx, a));
   if (order.assetIn !== 0n) {
     const short = -free(st, order.assetIn);
     if (short > 0n) {
@@ -498,15 +509,6 @@ function boxTxns(
       st.assets.set(order.assetIn, (st.assets.get(order.assetIn) ?? 0n) + short);
     }
   }
-  if (ownerOptin) {
-    txns.push(makeAssetTransferTxnWithSuggestedParamsFromObject({
-      sender: ctx.owner, receiver: ctx.owner, assetIndex: order.assetOut, amount: 0n, suggestedParams: ctx.params,
-      note: arc2('owner_optin', { a: order.assetOut }),
-    }));
-  }
-
-  // 2. the calls, in the order the contract's checks need them
-  for (const a of optins) txns.push(optIn(ctx, a));
   if (st.isNew && !st.routerAuto) { txns.push(setRouterAuto(ctx, true)); st.routerAuto = true; } // never override an owner's choice
   if (gas > 0n) txns.push(lock(ctx, { asset: 0, amount: gas }));
   txns.push(openStrategy(ctx, { sid, type: order.stype, quoteAsset: 0, quoteAmount: 0, refundBudget: UNLIMITED_REFUND_BUDGET, name: order.name, src: SRC_SW }));

@@ -199,6 +199,19 @@ test('a passport without set_profit (1.0.x / 1.1.0) gets no set_profit call; one
   assert.equal(sw.walletStateFrom({ ...base, program: new Uint8Array([6, 1, 2, 3, 4]) }).profitRouting, false);
 });
 
+test('a sell box on a wallet not opted into the asset: the wallet opts in BEFORE the asset deposit (0.12.1)', () => {
+  const st = stateFrom(F.cases.placeSellUsdc.before);
+  st.opted = new Set(); st.assets = new Map(); st.committed.delete(31566704n); st.cmBoxes.delete(31566704n);
+  const { group } = sw.placeBoxGroup(C, st, boxes.limitSellUsdc!);
+  const OPTIN = hex(abi.PASSPORT.optin.getSelector());
+  const optinAt = group.findIndex((t) => t.applicationCall && hex(t.applicationCall.appArgs[0]!) === OPTIN);
+  const depositAt = group.findIndex((t) => t.type === 'axfer' && t.assetTransfer!.assetIndex === 31566704n && t.assetTransfer!.receiver.toString() !== OWNER);
+  assert.ok(optinAt >= 0 && depositAt >= 0, 'both an opt-in and a USDC deposit');
+  assert.ok(optinAt < depositAt, `opt-in (#${optinAt}) before the deposit (#${depositAt})`);
+  const algoAt = group.findIndex((t) => t.type === 'pay');
+  if (algoAt >= 0) assert.ok(algoAt < optinAt, 'the ALGO deposit (it pays the opt-in) comes first');
+});
+
 test('tidy refuses while anything is open', () => {
   const st = stateFrom(F.cases.placeDca.before);
   assert.throws(() => sw.tidyGroup(C, st, { ownerAssets: [] }), /still open/);
