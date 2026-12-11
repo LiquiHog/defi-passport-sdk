@@ -91,8 +91,11 @@ const MBR_HEADER = boxMbr(9, 64);
 const MBR_CM = boxMbr(10, 8);
 const MBR_POS = boxMbr(9, 104);
 const MBR_PROFIT = boxMbr(10, 40);
-/** The sp+sid box exists only where profit routing does (not on 1.0.0–1.1.0). */
+/** The sp+sid box exists only where profit routing does (not on 1.0.0–1.1.0): what placing a box or grid adds. */
 const mbrProfit = (st: WalletState): bigint => (st.profitRouting === false ? 0n : MBR_PROFIT);
+/** What closing `sid` frees for its sp box: only if the box exists (read from the chain when known). */
+const mbrProfitOf = (st: WalletState, sid: bigint): bigint =>
+  (st.profitSids ? st.profitSids.has(sid) : st.profitRouting !== false) ? MBR_PROFIT : 0n;
 const mbrRule = (tailLen: number): bigint => boxMbr(18, 32 + tailLen);
 
 // ── exact prices ─────────────────────────────────────────────────────────
@@ -337,6 +340,12 @@ export interface WalletState {
    * Absent means true. Walkthrough W1, 2026-12-10.
    */
   profitRouting?: boolean | undefined;
+  /**
+   * The strategies that HAVE a profit-routing box (`sp`+sid), as `walletStateFrom` reads them. A strategy opened
+   * elsewhere may have none even where the passport has `set_profit`, and a close frees only what exists. Absent (a
+   * hand-built state): every strategy is assumed to have one wherever `profitRouting` holds. Since 0.13.1.
+   */
+  profitSids?: Set<bigint> | undefined;
 }
 
 export function freshWallet(app: Num): WalletState {
@@ -385,7 +394,9 @@ export function walletStateFrom(a: {
   const st: WalletState = { ...freshWallet(a.app), algo: BigInt(a.amount), minBalance: BigInt(a.minBalance), isNew: false };
   if (a.program) st.profitRouting = hasMethod(a.program, 'set_profit');
   for (const h of a.holdings) { st.opted.add(BigInt(h.assetId)); st.assets.set(BigInt(h.assetId), BigInt(h.amount)); }
-  const cmHex = read.hex(TXT.encode(BOX.committed)), sHex = read.hex(TXT.encode(BOX.strategy));
+  const cmHex = read.hex(TXT.encode(BOX.committed)), sHex = read.hex(TXT.encode(BOX.strategy)), spHex = read.hex(TXT.encode(BOX.profit));
+  const profitSids = new Set<bigint>();
+  st.profitSids = profitSids;
   const busy = ['kp', BOX.farm, BOX.loan].map((x) => read.hex(TXT.encode(x)));
   for (const [name, raw] of a.boxes) {
     if (name.startsWith(cmHex) && name.length === 20) {
@@ -393,6 +404,7 @@ export function walletStateFrom(a: {
       st.cmBoxes.add(asset);
       st.committed.set(asset, readU64(raw, 0));
     } else if (name.startsWith(sHex) && name.length === 18) st.openSids.add(BigInt('0x' + name.slice(2)));
+    else if (name.startsWith(spHex) && name.length === 20) profitSids.add(BigInt('0x' + name.slice(4)));
     else if (name.length === 20 && busy.some((b) => name.startsWith(b))) (st.policies ??= new Set()).add(name);
   }
   const p0 = a.boxes.get(read.hex(TXT.encode(BOX.position)) + '0000000000000000');
@@ -519,7 +531,7 @@ function boxTxns(
   txns.push(openStrategy(ctx, { sid, type: order.stype, quoteAsset: 0, quoteAmount: 0, refundBudget: UNLIMITED_REFUND_BUDGET, name: order.name, src: SRC_SW }));
   txns.push(addRule(ctx, { sid, ruleId: 0, assetA: order.assetIn, committedA: order.committed, assetB: order.assetOut, committedB: 0, tail: order.tail }));
   // 1.0.x / 1.1.0 have no set_profit: fills stay in the passport
-  if (st.profitRouting !== false) txns.push(setProfit(ctx, { sid, kind: 'owner', mode: 'rate', value: RATE_ALL }));
+  if (st.profitRouting !== false) { txns.push(setProfit(ctx, { sid, kind: 'owner', mode: 'rate', value: RATE_ALL })); st.profitSids?.add(sid); }
   txns.push(refundReserveRefs(ctx, st.gasAsset));
   st.openSids.add(sid);
   st.nextSid += 1n;
@@ -589,8 +601,9 @@ export function cancelBoxGroup(
   const mb0 = st.minBalance;
   const txns = ungrouped([...closeStrategyGroup(ctx, { sid, ruleIds: a.ruleIds, assets: [order.assetIn, order.assetOut] })]);
   release(st, order.assetIn, held);
-  st.minBalance -= MBR_HEADER + mbrRule(order.tail.length) * BigInt(a.ruleIds.length) + mbrProfit(st);
+  st.minBalance -= MBR_HEADER + mbrRule(order.tail.length) * BigInt(a.ruleIds.length) + mbrProfitOf(st, sid);
   st.openSids.delete(sid);
+  st.profitSids?.delete(sid);
   let algoOut = order.assetIn === 0n ? held : 0n;
   if (order.assetIn !== 0n && held > 0n) {
     txns.push(withdraw(ctx, { asset: order.assetIn, amount: held }));
@@ -830,6 +843,7 @@ function cloneState(st: WalletState): WalletState {
   return {
     ...st, committed: new Map(st.committed), cmBoxes: new Set(st.cmBoxes), opted: new Set(st.opted), assets: new Map(st.assets),
     openSids: new Set(st.openSids), policies: st.policies ? new Set(st.policies) : undefined,
+    profitSids: st.profitSids ? new Set(st.profitSids) : undefined,
   };
 }
 
@@ -891,7 +905,7 @@ function gridPart(
   }
   if (opening) {
     txns.push(openStrategy(ctx, { sid, type: RuleType.Grid, quoteAsset: quote, quoteAmount: 0, refundBudget: UNLIMITED_REFUND_BUDGET, name: order.name, src: SRC_SW }));
-    if (st.profitRouting !== false) txns.push(setProfit(ctx, { sid, kind: 'owner', mode: 'rate', value: RATE_ALL }));
+    if (st.profitRouting !== false) { txns.push(setProfit(ctx, { sid, kind: 'owner', mode: 'rate', value: RATE_ALL })); st.profitSids?.add(sid); }
     st.openSids.add(sid);
     st.nextSid += 1n;
   }
@@ -996,8 +1010,9 @@ export function cancelGridGroup(
   });
   const txns = ungrouped([...closeStrategyGroup(ctx, { sid, ruleIds, assets: [base, quote] })]);
   for (const [asset, amt] of held) if (amt) release(st, asset, amt);
-  st.minBalance -= MBR_HEADER + MBR_GRID_CELL * BigInt(a.cells.length) + mbrProfit(st);
+  st.minBalance -= MBR_HEADER + MBR_GRID_CELL * BigInt(a.cells.length) + mbrProfitOf(st, sid);
   st.openSids.delete(sid);
+  st.profitSids?.delete(sid);
   for (const asset of [base, quote]) {
     if (asset === 0n) continue;
     const f = free(st, asset), amt = sweep ? (f > 0n ? f : 0n) : held.get(asset)!;

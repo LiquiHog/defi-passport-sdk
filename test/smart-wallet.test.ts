@@ -422,3 +422,19 @@ test('readGridFrom decodes the rule boxes of one strategy, by rule id', () => {
   const boxes = new Map([box(5n, 2n, a), box(5n, 0n, b), box(6n, 0n, a), ['7300000000000000005' + '0', new Uint8Array(64)] as [string, Uint8Array]]);
   assert.deepEqual(sw.readGridFrom(boxes, 5), [{ ...b, ruleId: 0n }, { ...a, ruleId: 2n }]);
 });
+
+test('a strategy without an sp box (opened elsewhere): a cancel frees no profit-box storage (0.13.1)', () => {
+  const u = (x: bigint) => x.toString(16).padStart(16, '0'), h = (t: string) => hex(new TextEncoder().encode(t));
+  const chain = () => sw.walletStateFrom({
+    app: 777, amount: 10_000_000, minBalance: 1_000_000, holdings: [{ assetId: 31566704, amount: 0 }], globals: { order_count: 9n },
+    boxes: new Map<string, Uint8Array>([[h('s') + u(6n), new Uint8Array(64)], [h('s') + u(8n), new Uint8Array(64)], [h('sp') + u(8n), new Uint8Array(40)]]),
+  });
+  assert.deepEqual([...chain().profitSids!], [8n]);
+  const cells: sw.GridCell[] = [{ side: 0, quoteIn: 0n, baseAmt: 1n, quoteOut: 1n, ruleId: 0n }];
+  const freed = (sid: number) => { const st = chain(), mb = st.minBalance; sw.cancelGridGroup(C, st, { sid, pair: USDC_ALGO, cells, sweepFree: false }); return mb - st.minBalance; };
+  assert.equal(freed(8) - freed(6), 22_500n, 'only the strategy with an sp box frees its 22,500');
+  // a placement records the sp box it creates
+  const st = chain();
+  const { sid } = sw.placeBoxGroup(C, st, boxes.limitBuy!);
+  assert.ok(st.profitSids!.has(sid));
+});
