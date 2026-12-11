@@ -58,8 +58,11 @@ const ADD = hex(abi.PASSPORT.add_rule.getSelector()), CLOSE = hex(abi.PASSPORT.c
 const FL = hex(new TextEncoder().encode('fl'));
 
 /** The SDK group, matched transaction for transaction against the reference's. */
-function sameGroup(sdk: Transaction[], ref: any[], label: string) {
+function sameGroup(sdk: Transaction[], refAll: any[], label: string, o: { pooled?: boolean } = {}) {
   const real = sdk.filter((t) => !(t.type === 'appl' && hex(t.applicationCall!.appArgs[0]!) === PING));
+  // pooled: the reference spreads box and asset references over the group (_pack_refs), adding pings; compare them
+  // group-wide, as the AVM shares them
+  const ref = o.pooled ? refAll.filter((r) => !(r.type === 'appl' && r.args[0] === PING)) : refAll;
   assert.equal(real.length, ref.length, `${label}: transaction count`);
   // A box on app 0 is a box on the called app itself (Python's encoder writes it that way).
   const named = new Set(sdk.flatMap((t) => (t.applicationCall?.boxes ?? []).filter((b) => b.name.length).map((b) => `${b.appIndex || t.applicationCall!.appIndex}:${hex(b.name)}`)));
@@ -78,15 +81,22 @@ function sameGroup(sdk: Transaction[], ref: any[], label: string) {
     assert.equal(a.appIndex, BigInt(r.app), `${at} app`);
     assert.deepEqual(a.appArgs.map(hex), r.args, `${at} args`);
     assert.deepEqual(a.foreignApps.map(Number), r.apps, `${at} foreign apps`);
-    assert.deepEqual([...a.foreignAssets].map(Number).sort(), [...r.assets].sort(), `${at} foreign assets`);
+    if (!o.pooled) assert.deepEqual([...a.foreignAssets].map(Number).sort(), [...r.assets].sort(), `${at} foreign assets`);
     if (sel === CLOSE) assert.ok(t.fee >= BigInt(r.fee), `${at} fee`);
     else assert.equal(t.fee, BigInt(r.fee), `${at} fee`);
     if (sel === OPEN) assert.equal(hex(t.note), r.note, `${at} note`);
     for (const [app, name] of r.boxes as [number, string][]) {
-      if (!name || (sel === ADD && name.startsWith(FL))) continue;
+      if (!name || ((sel === ADD || o.pooled) && name.startsWith(FL))) continue;
       assert.ok(named.has(`${app || r.app}:${name}`), `${at}: box ${name} on ${app || r.app} is named in the group`);
     }
   });
+  if (o.pooled) {
+    const sdkAssets = new Set(sdk.flatMap((t) => [...(t.applicationCall?.foreignAssets ?? [])].map(Number)));
+    for (const r of refAll) for (const x of r.assets ?? []) assert.ok(sdkAssets.has(x), `${label}: asset ${x} is referenced in the group`);
+    for (const r of refAll) for (const [app, name] of (r.boxes ?? []) as [number, string][]) {
+      if (name && !name.startsWith(FL)) assert.ok(named.has(`${app || r.app}:${name}`), `${label}: box ${name} is named in the group`);
+    }
+  }
   const gid = sdk[0]!.group;
   if (sdk.length > 1) for (const t of sdk) assert.deepEqual(t.group, gid, `${label}: one group id`);
 }
@@ -283,4 +293,132 @@ test('openStrategy writes the src marker next to the name, and only when given',
   assert.equal(hex(marked.note), F.noteHex);
   const plain = strategy.openStrategy(ctx, { sid: 1, type: 4, quoteAsset: 0, quoteAmount: 0, name: 'Mine' });
   assert.equal(new TextDecoder().decode(plain.note), 'defi-passport:j{"t":"open_strategy","v":1,"n":"Mine"}');
+});
+
+// ── grids (reference 514fbc9) ──
+
+const R = (x: [string, string]): sw.Ratio => ({ num: BigInt(x[0]), den: BigInt(x[1]) });
+const sameRatio = (a: sw.Ratio | undefined, b: [string, string], at: string) => assert.equal(a!.num * BigInt(b[1]), BigInt(b[0]) * a!.den, at);
+const PAIRS: Record<string, sw.Pair> = { USDC_ALGO, ODD };
+const grid = (k: string) => { const g = F.gridIn[k]; return sw.gridBox(PAIRS[g.pair]!, sw.gridLevels(g.lo, g.hi, g.cells), g.size, g.now); };
+const cellOut = (c: any) => ({ side: c.side, quoteIn: BigInt(c.quoteIn), baseAmt: BigInt(c.baseAmt), quoteOut: BigInt(c.quoteOut), ruleId: c.ruleId === null ? undefined : BigInt(c.ruleId) });
+
+test('gridLevels match the reference, refusals too', () => {
+  for (const c of F.gridLevels) {
+    const lv = sw.gridLevels(c.lo, c.hi, c.cells);
+    assert.equal(lv.length, c.levels.length, `${c.lo}-${c.hi}/${c.cells}`);
+    lv.forEach((x, i) => sameRatio(x, c.levels[i], `${c.lo}-${c.hi}/${c.cells} level ${i}`));
+  }
+  const r = F.gridLevelRefusals;
+  assert.throws(() => sw.gridLevels('1', '2', 1), { message: r.oneCell });
+  assert.throws(() => sw.gridLevels('1', '2', 13), { message: r.thirteen });
+  assert.throws(() => sw.gridLevels('2', '1', 6), { message: r.upsideDown });
+  assert.throws(() => sw.gridLevels('1', '1.001', 12), { message: r.collapse });
+});
+
+for (const k of Object.keys(F.gridIn)) {
+  test(`gridBox (${k}): cells, sides, rounding, totals, name and label match the reference`, () => {
+    const o = grid(k), r = F.grids[k];
+    assert.equal(o.cells.length, r.cells.length);
+    o.cells.forEach((c, i) => {
+      const x = r.cells[i];
+      assert.deepEqual({ side: c.side, quoteIn: c.quoteIn, baseAmt: c.baseAmt, quoteOut: c.quoteOut }, { side: x.side, quoteIn: BigInt(x.quoteIn), baseAmt: BigInt(x.baseAmt), quoteOut: BigInt(x.quoteOut) }, `${k} cell ${i}`);
+      sameRatio(c.low, x.low, `${k} cell ${i} low`); sameRatio(c.high, x.high, `${k} cell ${i} high`);
+      assert.ok(c.quoteOut >= c.quoteIn);
+    });
+    assert.deepEqual([o.needQuote, o.needBase, o.fills, o.gas, o.cycleProfit, o.name, o.label],
+      [BigInt(r.needQuote), BigInt(r.needBase), r.fills, BigInt(r.gas), BigInt(r.cycleProfit), r.name, r.label]);
+  });
+}
+
+test('gridBox refusals match the reference; levels are taken verbatim (strings or exact prices)', () => {
+  const r = F.gridRefusals;
+  assert.throws(() => sw.gridBox({ base: 0, baseDecimals: 6, quote: 0, quoteDecimals: 6 }, sw.gridLevels('1', '2', 2), 1_000_000, '1.5'), { message: r.sameAsset });
+  assert.throws(() => sw.gridBox(USDC_ALGO, sw.gridLevels('4.5', '5.5', 6), 5, '5'), { message: r.tooSmall });
+  assert.throws(() => sw.gridBox(USDC_ALGO, ['5', '4', '6'], 1_000_000, '5'), { message: r.notIncreasing });
+  const asText = F.grids.usdcAlgo6.levels.map((x: [string, string]) => sw.ratioText(R(x)));
+  assert.deepEqual(sw.gridBox(USDC_ALGO, asText, 3_000_000, '5.0').cells.map((c) => c.baseAmt), grid('usdcAlgo6').cells.map((c) => c.baseAmt));
+});
+
+for (const key of ['placeGrid6', 'placeGrid12', 'placeGridNoProfit', 'placeGridMore']) {
+  test(`grid placement (${key}) matches the reference group for group`, () => {
+    const c = F.cases[key], st = stateFrom(c.before);
+    const out = sw.placeGridGroups(C, st, grid(c.order), {
+      ownerOptin: c.ownerOptin, nextRule: c.nextRule, ...(c.existingSid === null ? {} : { existingSid: c.existingSid }),
+    });
+    assert.equal(out.groups.length, c.groups.length, `${key}: groups`);
+    out.groups.forEach((g, i) => { sameGroup(g, c.groups[i], `${key} group ${i}`, { pooled: true }); assert.ok(g.length <= 16, `${key} group ${i} fits`); });
+    assert.equal(Number(out.sid), c.sid);
+    assert.deepEqual(out.ruleIds.map(Number), c.ruleIds);
+    assert.deepEqual(stateOut(st), c.state);
+  });
+}
+
+test('setupGridGroups: link, then the grid, match the reference', () => {
+  const c = F.cases.setupGrid;
+  const out = sw.setupGridGroups(C, { app: c.app, version: c.version, line: c.line, order: grid(c.order), ownerOptin: c.ownerOptin });
+  assert.equal(out.groups.length, c.groups.length);
+  sameGroup(out.groups[0]!, c.groups[0], 'setupGrid link');
+  out.groups.slice(1).forEach((g, i) => sameGroup(g, c.groups[i + 1], `setupGrid grid ${i}`, { pooled: true }));
+  assert.deepEqual(stateOut(out.state), c.state);
+  assert.deepEqual(out.ruleIds.map(Number), c.ruleIds);
+});
+
+for (const key of ['cancelGrid', 'cancelGridIdle', 'cancelGridNoSweep']) {
+  test(`grid cancel-all (${key}) matches the reference`, () => {
+    const c = F.cases[key], st = stateFrom(c.before);
+    const g = sw.cancelGridGroup(C, st, { sid: c.sid, pair: USDC_ALGO, cells: c.cells.map(cellOut), ...(c.sweepFree === null ? {} : { sweepFree: c.sweepFree }) });
+    sameGroup(g, c.group, key, { pooled: true });
+    assert.ok(g.length <= 16);
+    assert.deepEqual(stateOut(st), c.state);
+    assert.equal(calls(g, UNLOCK).length, key === 'cancelGridIdle' ? 1 : 0, 'gas comes back only when idle');
+  });
+}
+
+test('gridProfit and collectGridProfit match the reference; nothing free → []; a keeper policy refuses', () => {
+  const c = F.cases.collectGrid, st = stateFrom(c.before);
+  assert.deepEqual(Object.fromEntries([...sw.gridProfit(st, USDC_ALGO)].map(([k, v]) => [String(k), Number(v)])), c.profit);
+  sameGroup(sw.collectGridProfit(C, st, { pair: USDC_ALGO }), c.group, 'collectGrid', { pooled: true });
+  assert.deepEqual(stateOut(st), c.state);
+  const n = F.cases.collectNothing, st2 = stateFrom(n.before);
+  assert.deepEqual(sw.collectGridProfit(C, st2, { pair: USDC_ALGO }), []);
+  const st3 = stateFrom(F.cases.placeDca.before);
+  st3.policies = new Set(['6b700000000000000000']);
+  assert.throws(() => sw.collectGridProfit(C, st3, { pair: USDC_ALGO }), { message: F.cases.collectKeeperPolicy.refusal });
+  assert.doesNotThrow(() => sw.collectGridProfit(C, st3, { pair: USDC_ALGO, force: true }));
+  // a farm or loan (not a keeper policy) does not block collecting
+  const st4 = stateFrom(c.before); st4.policies = new Set(['666d0000000000000001']);
+  assert.ok(sw.collectGridProfit(C, st4, { pair: USDC_ALGO }).length > 0);
+});
+
+test('first-run costs of a grid match the reference', () => {
+  for (const k of ['usdcAlgo6', 'odd12']) {
+    const x = sw.onboardingCostGrid(grid(k)), r = F.onboardingGrid[k];
+    assert.deepEqual(
+      { creator_locked: Number(x.creatorLocked), registry_boxes: Number(x.registryBoxes), wallet_deposit: Number(x.walletDeposit), of_which_order: Number(x.ofWhichOrder), of_which_gas: Number(x.ofWhichGas), need_base: Number(x.needBase), need_quote: Number(x.needQuote) },
+      r, k,
+    );
+  }
+});
+
+test('a sell box on a fresh-to-the-asset wallet matches the reference (B5)', () => {
+  const c = F.cases.placeSellFresh, st = stateFrom(c.before);
+  const { group, sid } = sw.placeBoxGroup(C, st, boxes[c.order]!);
+  sameGroup(group, c.group, 'placeSellFresh');
+  assert.equal(Number(sid), c.sid);
+  assert.deepEqual(stateOut(st), c.state);
+});
+
+test('acceptsGridVersion: every build but restricted 1.0.0 / 1.0.1', () => {
+  for (const v of [1_000_002, 1_001_000, 1_001_003, 2_000_000, 2_001_001]) assert.equal(sw.acceptsGridVersion(v), true, String(v));
+  for (const v of [0, 1_000_000, 1_000_001]) assert.equal(sw.acceptsGridVersion(v), false, String(v));
+});
+
+test('readGridFrom decodes the rule boxes of one strategy, by rule id', () => {
+  const u = (x: bigint) => x.toString(16).padStart(16, '0');
+  const box = (sid: bigint, r: bigint, c: sw.GridCell) => [hex(new TextEncoder().encode('sr')) + u(sid) + u(r),
+    new Uint8Array([...new Uint8Array(32), ...sw.gridCellTail(c)])] as [string, Uint8Array];
+  const a: sw.GridCell = { side: 1, quoteIn: 333_333n, baseAmt: 70_000n, quoteOut: 340_000n }, b: sw.GridCell = { side: 0, quoteIn: 333_333n, baseAmt: 69_000n, quoteOut: 335_000n };
+  const boxes = new Map([box(5n, 2n, a), box(5n, 0n, b), box(6n, 0n, a), ['7300000000000000005' + '0', new Uint8Array(64)] as [string, Uint8Array]]);
+  assert.deepEqual(sw.readGridFrom(boxes, 5), [{ ...b, ruleId: 0n }, { ...a, ruleId: 2n }]);
 });

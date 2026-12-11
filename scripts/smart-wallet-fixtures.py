@@ -149,6 +149,119 @@ out["gasReserve"], out["gasLow"] = sw.GAS_RESERVE, sw.GAS_LOW
 
 out["onboarding"] = {k: sw.onboarding_cost(boxes[k]) for k in ("limitBuy", "dcaBuy")}
 
+# a SELL box on a wallet not yet opted into the asset: the opt-in comes before the deposit (B5, 514fbc9)
+st0 = existing(opted=set(), assets={}, committed={0: 100_000}, cm_boxes={0})
+before = state(st0)
+g, sid = sw.place_box_group(SP, OWNER, st0, boxes["limitSellUsdc"])
+cases["placeSellFresh"] = {"order": "limitSellUsdc", "before": before, "group": [txn(t) for t in g], "sid": sid,
+                           "state": state(st0)}
+
+# ── grids (W10, reference 514fbc9) ──
+fr = lambda f: [str(f.numerator), str(f.denominator)]
+
+
+def refuse(fn):
+    try:
+        fn()
+        return None
+    except ValueError as e:
+        return str(e)
+
+
+out["gridLevels"] = [{"lo": lo, "hi": hi, "cells": n, "levels": [fr(x) for x in sw.grid_levels(lo, hi, n)]}
+                     for lo, hi, n in [("4.5", "5.5", 6), ("0.1234", "0.2468", 12), ("1", "4", 2),
+                                       ("0.00012345", "0.00023456", 5), ("100", "100.5", 3), ("0.01", "0.02", 12)]]
+out["gridLevelRefusals"] = {k: refuse(f) for k, f in {
+    "oneCell": lambda: sw.grid_levels("1", "2", 1), "thirteen": lambda: sw.grid_levels("1", "2", 13),
+    "upsideDown": lambda: sw.grid_levels("2", "1", 6), "collapse": lambda: sw.grid_levels("1", "1.001", 12)}.items()}
+
+
+def gcell(c):
+    return {"side": c.side, "quoteIn": c.quote_in, "baseAmt": c.base_amt, "quoteOut": c.quote_out,
+            "low": fr(c.low), "high": fr(c.high), "ruleId": c.rule_id}
+
+
+def gorder(o):
+    return {"levels": [fr(x) for x in o.levels], "cells": [gcell(c) for c in o.cells], "name": o.name,
+            "label": o.label, "needQuote": o.need_quote, "needBase": o.need_base, "fills": o.fills,
+            "gas": o.gas, "cycleProfit": o.cycle_profit}
+
+
+GRID_IN = {
+    "usdcAlgo6": ("USDC_ALGO", ("4.5", "5.5", 6), 3_000_000, "5.0"),
+    "usdcAlgo2": ("USDC_ALGO", ("4.8", "5.2", 2), 1_000_000, "5"),
+    "odd12": ("ODD", ("0.01", "0.02", 12), 12_000_000, "0.015"),
+    "allBuy": ("USDC_ALGO", ("4.5", "5.5", 4), 2_000_000, "6"),
+    "allSell": ("USDC_ALGO", ("4.5", "5.5", 4), 2_000_000, "4.4"),
+    "onTheLine": ("USDC_ALGO", ("4", "6", 4), 2_000_000, "5"),
+}
+PAIRS = {"USDC_ALGO": USDC_ALGO, "ODD": ODD}
+
+
+def grid(key):
+    pk_, (lo, hi, n), size, now = GRID_IN[key]
+    return sw.grid_box(PAIRS[pk_], sw.grid_levels(lo, hi, n), size, now)
+
+
+out["gridIn"] = {k: {"pair": v[0], "lo": v[1][0], "hi": v[1][1], "cells": v[1][2], "size": v[2], "now": v[3]}
+                 for k, v in GRID_IN.items()}
+out["grids"] = {k: gorder(grid(k)) for k in GRID_IN}
+out["gridRefusals"] = {k: refuse(f) for k, f in {
+    "sameAsset": lambda: sw.grid_box(sw.Pair(0, 6, 0, 6), sw.grid_levels("1", "2", 2), 1_000_000, "1.5"),
+    "tooSmall": lambda: sw.grid_box(USDC_ALGO, sw.grid_levels("4.5", "5.5", 6), 5, "5"),
+    "notIncreasing": lambda: sw.grid_box(USDC_ALGO, [Fraction(5), Fraction(4), Fraction(6)], 1_000_000, "5"),
+}.items()}
+
+
+def place(key, order_key, st0, **kw):
+    order = grid(order_key)
+    before = state(st0)
+    groups, sid, rules = sw.place_grid_groups(SP, OWNER, st0, order, **kw)
+    cases[key] = {"order": order_key, "before": before, "groups": [[txn(t) for t in g] for g in groups],
+                  "sid": sid, "ruleIds": rules, "state": state(st0),
+                  "ownerOptin": list(kw.get("owner_optin", [])), "existingSid": kw.get("existing_sid"),
+                  "nextRule": kw.get("next_rule", 0)}
+    return order, st0, sid
+
+
+place("placeGrid6", "usdcAlgo6", existing())
+place("placeGrid12", "odd12", existing(), owner_optin=[1234567])
+place("placeGridNoProfit", "usdcAlgo6", existing(profit_routing=False))
+place("placeGridMore", "usdcAlgo2", existing(open_sids={1, 2, 3}), existing_sid=3, next_rule=4)
+
+groups, st1, sid, rules = sw.setup_grid_groups(SP, OWNER, 777, 2_000_000, grid("usdcAlgo2"), owner_optin=[31566704])
+cases["setupGrid"] = {"order": "usdcAlgo2", "app": 777, "version": 2_000_000, "line": 2_000, "ownerOptin": [31566704],
+                      "groups": [[txn(t) for t in g] for g in groups], "sid": sid, "ruleIds": rules, "state": state(st1)}
+
+# cancel all, from the state right after placing: another strategy open (gas stays), idle (gas back), no sweep
+for key, kw, sweep in [("cancelGrid", {}, None), ("cancelGridIdle", {"open_sids": set()}, None),
+                       ("cancelGridNoSweep", {}, False)]:
+    order, st0, sid = place("_tmp", "usdcAlgo6", existing(**kw))
+    del cases["_tmp"]
+    st0.assets[31566704] = st0.assets.get(31566704, 0) + 4_321      # earned spread: free USDC
+    st0.algo += 12_345                                                # and free ALGO
+    before = state(st0)
+    g = sw.cancel_grid_group(SP, OWNER, st0, sid, USDC_ALGO, order.cells, sweep_free=sweep)
+    cases[key] = {"order": "usdcAlgo6", "sid": sid, "cells": [gcell(c) for c in order.cells], "sweepFree": sweep,
+                  "before": before, "group": [txn(t) for t in g], "state": state(st0)}
+
+# collect: free spread waiting in the wallet
+st0 = existing(algo=5_000_000 + 123_456, assets={31566704: 10 + 7_890})
+before = state(st0)
+profit = sw.grid_profit(st0, USDC_ALGO)
+g = sw.collect_grid_profit(SP, OWNER, st0, USDC_ALGO)
+cases["collectGrid"] = {"before": before, "profit": {str(k): v for k, v in profit.items()},
+                        "group": [txn(t) for t in g], "state": state(st0)}
+st0 = existing(algo=700_000, assets={31566704: 0})
+before = state(st0)
+cases["collectNothing"] = {"before": before, "group": [txn(t) for t in sw.collect_grid_profit(SP, OWNER, st0, USDC_ALGO)],
+                           "state": state(st0)}
+st0 = existing()
+st0.busy = {b"kp" + bytes(8)}
+cases["collectKeeperPolicy"] = {"refusal": refuse(lambda: sw.collect_grid_profit(SP, OWNER, st0, USDC_ALGO))}
+
+out["onboardingGrid"] = {k: sw.onboarding_cost_grid(grid(k)) for k in ("usdcAlgo6", "odd12")}
+
 dest = Path(__file__).resolve().parent.parent / "test" / "fixtures" / "smart-wallet.json"
 dest.write_text(json.dumps(out, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
 print("wrote", dest)
