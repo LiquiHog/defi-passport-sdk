@@ -16,6 +16,7 @@
  *   readGrid            its cells as the chain holds them now
  *   cancelGridGroup     cancel all, sweeping the free spread; gridProfit / collectGridProfit: show and take it
  *   acceptsGrid         every build but restricted 1.0.0 / 1.0.1
+ *   extendLevels, extendGrid, removeGridCells   resize a placed grid by an edge (up to 20 cells); cellLevels: a cell's prices
  *   tidyGroup           once nothing is open: hand back the storage a close cannot free
  *
  * PRICES ARE QUOTE PER ONE BASE, in display units (USDC per FINITE), what the chart's y-axis shows. A green box buys
@@ -49,7 +50,7 @@ import { linkGroup } from './create.js';
 import { setRouterAuto } from './keeper-policy.js';
 import { lock, optIn, optOut, unlock, withdraw } from './manage.js';
 import { arc2, parseNote } from './note.js';
-import { addRule, closeStrategyGroup, openStrategy, refundReserveRefs, setProfit, strategyName } from './strategy.js';
+import { addRule, closeStrategyGroup, openStrategy, refundReserveRefs, removeRule, setProfit, strategyName } from './strategy.js';
 import { createVariantsV2, type CreateV2Args } from './v2.js';
 import * as read from './read.js';
 import type { Group, Num, PassportCtx } from './types.js';
@@ -685,7 +686,9 @@ export function tidyGroup(
 
 export const GRID_CELLS_DEFAULT = 6;
 export const GRID_CELLS_MIN = 2;
-export const GRID_CELLS_MAX = 12;
+/** Raised 12 → 20 with resize by edge drag (2026-12-12): the contract has no rules-per-strategy limit, and the keeper
+ *  cranks each cell's box on its own. */
+export const GRID_CELLS_MAX = 20;
 /** The passport site's cap, and the reference's: at most this many cells a group. */
 export const GRID_CELLS_PER_GROUP = 10;
 /** Restricted 1.0.0 / 1.0.1 take DCA and limit only. Every other build, v1 or v2, takes grids. */
@@ -813,12 +816,18 @@ const ratioNumber = (r: Ratio): number => Number(r.num) / Number(r.den);
  * ROUNDING never loosens a level: baseAmt = ceil(quoteIn / low), quoteOut = ceil(baseAmt × high).
  */
 export function gridBox(pair: Pair, levels: readonly (Ratio | string | number)[], totalQuote: Num, nowPrice: string | number): GridOrder {
-  if (BigInt(pair.base) === BigInt(pair.quote)) throw new RangeError('a grid needs two distinct assets');
   const lv = levels.map(exactPrice), n = lv.length - 1;
   if (n < GRID_CELLS_MIN || n > GRID_CELLS_MAX) throw new RangeError(`a grid has ${GRID_CELLS_MIN}-${GRID_CELLS_MAX} cells`);
-  for (let i = 1; i < lv.length; i++) if (ratioLe(lv[i]!, lv[i - 1]!)) throw new RangeError('levels must be strictly increasing');
   const quoteIn = BigInt(totalQuote) / BigInt(n);
   if (quoteIn <= 0n) throw new RangeError('size too small for that many cells');
+  return gridOrder(pair, lv, quoteIn, nowPrice);
+}
+
+/** The cells for `lv` at `quoteIn` each: gridBox's and extendGrid's shared encoding (sides from the price, protective rounding). */
+function gridOrder(pair: Pair, lv: Ratio[], quoteIn: bigint, nowPrice: string | number): GridOrder {
+  if (BigInt(pair.base) === BigInt(pair.quote)) throw new RangeError('a grid needs two distinct assets');
+  for (let i = 1; i < lv.length; i++) if (ratioLe(lv[i]!, lv[i - 1]!)) throw new RangeError('levels must be strictly increasing');
+  const n = lv.length - 1;
   const now = snapPrice(nowPrice, 8);
   const cells: GridCell[] = [];
   for (let i = 0; i < n; i++) {
@@ -832,12 +841,83 @@ export function gridBox(pair: Pair, levels: readonly (Ratio | string | number)[]
   const fills = 2 * n;
   return {
     pair, levels: lv, cells, name: swName('grid', { pair }),
-    label: `grid ${n} cells ${fmtG(ratioNumber(lv[0]!))}-${fmtG(ratioNumber(lv[n]!))} (+${(step * 100).toFixed(2)}% a step)`,
+    label: `grid ${n} cell${n > 1 ? 's' : ''} ${fmtG(ratioNumber(lv[0]!))}-${fmtG(ratioNumber(lv[n]!))} (+${(step * 100).toFixed(2)}% a step)`,
     needQuote: cells.reduce((s, c) => s + (c.side === 0 ? c.quoteIn : 0n), 0n),
     needBase: cells.reduce((s, c) => s + (c.side === 1 ? c.baseAmt : 0n), 0n),
     fills, gas: BigInt(fills) * GAS_PER_FILL,
     cycleProfit: cells.reduce((s, c) => s + c.quoteOut - c.quoteIn, 0n),
   };
+}
+
+// ── resizing a grid by dragging an edge (2026-12-12) ──
+// Grow = add k ≥ 1 cells beyond an edge (extendLevels + extendGrid, then placeGridGroups with existingSid / nextRule).
+// Shrink = remove edge cells and send their coins back in one approval (removeGridCells). Every cell is independent on
+// chain, so neither touches the other cells, the free balance or the gas.
+
+/** A grid's even step, ratio^(1/n): kept as a root, not a rounded decimal, so extending it stays exact. */
+export interface GridStep { ratio: Ratio; n: number }
+
+/** The grid's even step, (hi/lo)^(1/n) of the drawn levels. */
+export function gridStep(levels: readonly (Ratio | string | number)[]): GridStep {
+  const lv = levels.map(exactPrice);
+  if (lv.length < 2) throw new RangeError('a step needs two levels');
+  const lo = lv[0]!, hi = lv[lv.length - 1]!;
+  return { ratio: { num: hi.num * lo.den, den: hi.den * lo.num }, n: lv.length - 1 };
+}
+
+/** Round an exact positive ratio to `sig` significant figures, half up (snapPrice for a Ratio). */
+function snapRatio(r: Ratio, sig = 4): Ratio {
+  let adj = r.num.toString().length - r.den.toString().length;
+  if (adj >= 0 ? r.num < r.den * pow10(adj) : r.num * pow10(-adj) < r.den) adj -= 1;
+  const q = adj - sig + 1;
+  const n = q < 0 ? (2n * r.num * pow10(-q) + r.den) / (2n * r.den) : (2n * r.num + r.den * pow10(q)) / (2n * r.den * pow10(q));
+  return q >= 0 ? { num: n * pow10(q), den: 1n } : { num: n, den: pow10(-q) };
+}
+
+/**
+ * k new cells beyond `edge` (an existing outer level): edge × step^i, i = 1..k ("up") or edge / step^i ("down"), each
+ * snapped to 4 significant figures as gridLevels snaps. Returns k + 1 increasing levels INCLUDING the edge, for
+ * extendGrid.
+ */
+export function extendLevels(edge: Ratio | string | number, step: GridStep, k: number, side: 'up' | 'down' = 'up'): Ratio[] {
+  if (!Number.isInteger(k) || k < 1) throw new RangeError('extend by at least one cell');
+  if (side !== 'up' && side !== 'down') throw new RangeError("side is 'up' or 'down'");
+  if (step.ratio.num <= step.ratio.den) throw new RangeError('step must be above 1');
+  const e = exactPrice(edge), n = step.n, P = 40, out: Ratio[] = [];
+  for (let i = 1; i <= k; i++) {
+    // (edge^n · ratio^±i)^(1/n), at 10^-P
+    const rn = side === 'up' ? step.ratio.num : step.ratio.den, rd = side === 'up' ? step.ratio.den : step.ratio.num;
+    const num = e.num ** BigInt(n) * rn ** BigInt(i), den = e.den ** BigInt(n) * rd ** BigInt(i);
+    out.push(snapPrice(`${iroot((num * pow10(P * n)) / den, n)}e-${P}`));
+  }
+  const levels = side === 'up' ? [e, ...out] : [...out.reverse(), e];
+  for (let i = 1; i < levels.length; i++) if (ratioLe(levels[i]!, levels[i - 1]!)) throw new RangeError('steps too narrow for 4 significant figures');
+  return levels;
+}
+
+/**
+ * Encode k ≥ 1 NEW cells for an open grid at the grid's own `quoteIn` (equal across the grid), from `extendLevels`.
+ * Sides come from the price exactly as in gridBox. `existing`: the grid's current cell count, so the total stays
+ * within GRID_CELLS_MAX. Place with placeGridGroups(..., { existingSid, nextRule: await nextRuleOf(...) }).
+ */
+export function extendGrid(pair: Pair, levels: readonly (Ratio | string | number)[], quoteIn: Num, nowPrice: string | number, existing = 0): GridOrder {
+  const lv = levels.map(exactPrice), k = lv.length - 1;
+  if (k < 1) throw new RangeError('extend by at least one cell');
+  if (existing + k > GRID_CELLS_MAX) throw new RangeError(`a grid has at most ${GRID_CELLS_MAX} cells`);
+  if (BigInt(quoteIn) <= 0n) throw new RangeError('quote_in must be positive');
+  return gridOrder(pair, lv, BigInt(quoteIn), nowPrice);
+}
+
+/** The strategy header's rule counter: the next cell's rule id. Never max(ruleId) + 1: removed cells leave gaps. */
+export const nextRuleOf = (algod: Algodv2, app: Num, sid: Num): Promise<bigint> => read.nextRuleId(algod, app, sid);
+
+/**
+ * (low, high) of a cell read from the chain, which keeps no levels: the buy price quoteIn/baseAmt and the sell price
+ * quoteOut/baseAmt, snapped back to 4 significant figures. Exact when baseAmt ≥ 20,000 base units; approximate below.
+ */
+export function cellLevels(pair: Pair, cell: Pick<GridCell, 'quoteIn' | 'baseAmt' | 'quoteOut'>): [Ratio, Ratio] {
+  const px = (q: bigint): Ratio => snapRatio({ num: q * pow10(pair.baseDecimals), den: cell.baseAmt * pow10(pair.quoteDecimals) });
+  return [px(cell.quoteIn), px(cell.quoteOut)];
 }
 
 function cloneState(st: WalletState): WalletState {
@@ -1030,6 +1110,43 @@ export function cancelGridGroup(
   if (sweep) { const f = free(st, 0); algoOut = f > 0n ? f : 0n; }
   else algoOut = (held.get(0n) ?? 0n) + gas + (mb0 - st.minBalance);
   if (algoOut) { txns.push(withdraw(ctx, { asset: 0, amount: algoOut })); st.algo -= algoOut; }
+  return assignGroupID(txns);
+}
+
+/**
+ * Shrink a grid: remove `cells` (with rule ids, from `readGrid`) and send back exactly what they held plus the storage
+ * they free, in ONE group. `grid` is the whole grid from the same `readGrid` read.
+ *
+ * Withdrawn: baseAmt of each removed SELL cell, quoteIn of each removed BUY cell, the rule box's storage per cell, and a
+ * `cm` box's where it reaches zero. Untouched: the other cells, the free balance (the spread stays for Collect) and the
+ * gas reserve. Refuses removing every cell (that is cancelGridGroup), and more cells than fit one group (about 12).
+ * A fill between build and send flips a cell; the exact withdraw then exceeds free and the WHOLE group reverts: re-read
+ * and rebuild.
+ */
+export function removeGridCells(
+  c: Omit<PassportCtx, 'passport'>, st: WalletState,
+  a: { sid: Num; pair: Pair; cells: readonly GridCell[]; grid: readonly GridCell[] },
+): Group {
+  const ids = a.cells.map((x) => x.ruleId), gridIds = new Set(a.grid.map((x) => x.ruleId));
+  if (!ids.length) throw new RangeError('no cells to remove');
+  if (ids.some((x) => x === undefined) || new Set(ids).size !== ids.length || !ids.every((x) => gridIds.has(x))) throw new RangeError('cells must be distinct cells of this grid');
+  if (ids.length === gridIds.size) throw new RangeError('removing every cell is a cancel: use cancel_grid_group');
+  const ctx = ctxOf(c, st), sid = BigInt(a.sid), base = BigInt(a.pair.base), quote = BigInt(a.pair.quote), mb0 = st.minBalance;
+  const held = new Map<bigint, bigint>([
+    [base, a.cells.reduce((s, x) => s + (x.side === 1 ? x.baseAmt : 0n), 0n)],
+    [quote, a.cells.reduce((s, x) => s + (x.side === 0 ? x.quoteIn : 0n), 0n)],
+  ]);
+  const txns: Transaction[] = ids.map((ruleId) => removeRule(ctx, { sid, ruleId: ruleId!, assetA: base, assetB: quote }));
+  for (const [asset, amt] of held) if (amt) release(st, asset, amt);
+  st.minBalance -= MBR_GRID_CELL * BigInt(a.cells.length);
+  for (const asset of [base, quote]) {
+    const amt = held.get(asset)!;
+    if (asset !== 0n && amt) { txns.push(withdraw(ctx, { asset, amount: amt })); st.assets.set(asset, (st.assets.get(asset) ?? 0n) - amt); }
+  }
+  const algoOut = (held.get(0n) ?? 0n) + (mb0 - st.minBalance);
+  txns.push(withdraw(ctx, { asset: 0, amount: algoOut }));
+  st.algo -= algoOut;
+  if (txns.length > GRID_GROUP_TXNS) throw new RangeError(`too many cells for one group (${txns.length} txns): remove fewer`);
   return assignGroupID(txns);
 }
 

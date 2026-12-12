@@ -311,7 +311,7 @@ test('gridLevels match the reference, refusals too', () => {
   }
   const r = F.gridLevelRefusals;
   assert.throws(() => sw.gridLevels('1', '2', 1), { message: r.oneCell });
-  assert.throws(() => sw.gridLevels('1', '2', 13), { message: r.thirteen });
+  assert.throws(() => sw.gridLevels('1', '2', 21), { message: r.tooMany });
   assert.throws(() => sw.gridLevels('2', '1', 6), { message: r.upsideDown });
   assert.throws(() => sw.gridLevels('1', '1.001', 12), { message: r.collapse });
 });
@@ -340,7 +340,7 @@ test('gridBox refusals match the reference; levels are taken verbatim (strings o
   assert.deepEqual(sw.gridBox(USDC_ALGO, asText, 3_000_000, '5.0').cells.map((c) => c.baseAmt), grid('usdcAlgo6').cells.map((c) => c.baseAmt));
 });
 
-for (const key of ['placeGrid6', 'placeGrid12', 'placeGridNoProfit', 'placeGridMore']) {
+for (const key of ['placeGrid6', 'placeGrid12', 'placeGridNoProfit', 'placeGridMore', 'placeGrid20']) {
   test(`grid placement (${key}) matches the reference group for group`, () => {
     const c = F.cases[key], st = stateFrom(c.before);
     const out = sw.placeGridGroups(C, st, grid(c.order), {
@@ -437,4 +437,78 @@ test('a strategy without an sp box (opened elsewhere): a cancel frees no profit-
   const st = chain();
   const { sid } = sw.placeBoxGroup(C, st, boxes.limitBuy!);
   assert.ok(st.profitSids!.has(sid));
+});
+
+// ── grid resize (reference b352036) ──
+
+const sameOrder = (o: sw.GridOrder, r: any, at: string) => {
+  assert.equal(o.cells.length, r.cells.length, `${at} cells`);
+  o.cells.forEach((c, i) => {
+    const x = r.cells[i];
+    assert.deepEqual([c.side, c.quoteIn, c.baseAmt, c.quoteOut], [x.side, BigInt(x.quoteIn), BigInt(x.baseAmt), BigInt(x.quoteOut)], `${at} cell ${i}`);
+    sameRatio(c.low, x.low, `${at} cell ${i} low`); sameRatio(c.high, x.high, `${at} cell ${i} high`);
+  });
+  assert.deepEqual([o.needQuote, o.needBase, o.fills, o.gas, o.cycleProfit, o.name, o.label],
+    [BigInt(r.needQuote), BigInt(r.needBase), r.fills, BigInt(r.gas), BigInt(r.cycleProfit), r.name, r.label], at);
+};
+
+test('extendLevels and extendGrid match the reference (up, down, one cell)', () => {
+  const g6 = grid(F.extend.from), step = sw.gridStep(g6.levels);
+  for (const [k, c] of Object.entries<any>(F.extend.cases)) {
+    const lv = sw.extendLevels(R(c.edge), step, c.k, c.side);
+    assert.equal(lv.length, c.levels.length, k);
+    lv.forEach((x, i) => sameRatio(x, c.levels[i], `${k} level ${i}`));
+    sameOrder(sw.extendGrid(USDC_ALGO, lv, F.extend.quoteIn, F.extend.now, 6), c.order, k);
+  }
+  const r = F.extendRefusals, top = g6.levels[g6.levels.length - 1]!;
+  assert.throws(() => sw.extendLevels(top, step, 0, 'up'), { message: r.zero });
+  assert.throws(() => sw.extendLevels(top, step, 1, 'sideways' as never), { message: r.badSide });
+  assert.throws(() => sw.extendLevels(top, { ratio: { num: 1n, den: 1n }, n: 1 }, 1, 'up'), { message: r.flatStep });
+  assert.throws(() => sw.extendGrid(USDC_ALGO, sw.extendLevels(top, step, 2, 'up'), F.extend.quoteIn, '5.0', 19), { message: r.overCap });
+  assert.throws(() => sw.extendGrid(USDC_ALGO, sw.extendLevels(top, step, 1, 'up'), 0, '5.0'), { message: r.noQuote });
+});
+
+test('placing an extension into an open grid matches the reference (no open, no set_profit)', () => {
+  const c = F.cases.placeGridExtend, st = stateFrom(c.before);
+  const g6 = grid(F.extend.from), step = sw.gridStep(g6.levels);
+  const ext = sw.extendGrid(USDC_ALGO, sw.extendLevels(g6.levels[g6.levels.length - 1]!, step, 2, 'up'), F.extend.quoteIn, F.extend.now, 6);
+  const out = sw.placeGridGroups(C, st, ext, { existingSid: c.existingSid, nextRule: c.nextRule });
+  assert.equal(out.groups.length, c.groups.length);
+  out.groups.forEach((g, i) => sameGroup(g, c.groups[i], `extend group ${i}`, { pooled: true }));
+  assert.deepEqual(out.ruleIds.map(Number), c.ruleIds);
+  assert.deepEqual(stateOut(st), c.state);
+  const flat = out.groups.flat();
+  assert.equal(calls(flat, OPEN).length, 0);
+  assert.equal(calls(flat, hex(abi.PASSPORT.set_profit.getSelector())).length, 0);
+});
+
+for (const key of ['removeTop2', 'removeBottom1', 'removeMiddle']) {
+  test(`removing grid cells (${key}) matches the reference: one group, free balance and gas untouched`, () => {
+    const c = F.cases[key], st = stateFrom(c.before);
+    const g = sw.removeGridCells(C, st, { sid: c.sid, pair: USDC_ALGO, cells: c.cells.map(cellOut), grid: c.grid.map(cellOut) });
+    sameGroup(g, c.group, key, { pooled: true });
+    assert.deepEqual(stateOut(st), c.state);
+    assert.equal(calls(g, UNLOCK).length, 0);
+    assert.equal(st.gasLocked, BigInt(c.before.gasLocked));
+  });
+}
+
+test('removeGridCells refusals match the reference', () => {
+  const r = F.removeRefusals, m = r.messages, grid6 = r.grid.map(cellOut), st = stateFrom(F.cases.removeTop2.before);
+  const go = (cells: sw.GridCell[], g = grid6, s = st, sid = r.sid) => () => sw.removeGridCells(C, s, { sid, pair: USDC_ALGO, cells, grid: g });
+  assert.throws(go([]), { message: m.empty });
+  assert.throws(go([grid6[0]!, grid6[0]!]), { message: m.duplicate });
+  assert.throws(go([{ side: 0, quoteIn: 1n, baseAmt: 1n, quoteOut: 1n, ruleId: 99n }]), { message: m.foreign });
+  assert.throws(go(grid6), { message: m.everyCell });
+  const grid20 = r.grid20.map(cellOut);
+  assert.throws(go(grid20.slice(0, 14), grid20, stateFrom(r.before20), r.sid20), { message: m.tooMany });
+});
+
+test('cellLevels recover the drawn levels from what the chain keeps', () => {
+  for (const [k, rows] of Object.entries<any>(F.cellLevels)) {
+    grid(k).cells.forEach((c, i) => {
+      const [lo, hi] = sw.cellLevels(PAIRS[F.gridIn[k].pair]!, c);
+      sameRatio(lo, rows[i][0], `${k} ${i} low`); sameRatio(hi, rows[i][1], `${k} ${i} high`);
+    });
+  }
 });

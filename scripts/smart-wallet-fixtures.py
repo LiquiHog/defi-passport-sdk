@@ -7,6 +7,7 @@ after each builder, and the first-run costs, for fixed inputs. Offline: no node 
 """
 import json
 import sys
+from decimal import Decimal
 from fractions import Fraction
 from pathlib import Path
 
@@ -172,9 +173,10 @@ def refuse(fn):
 
 out["gridLevels"] = [{"lo": lo, "hi": hi, "cells": n, "levels": [fr(x) for x in sw.grid_levels(lo, hi, n)]}
                      for lo, hi, n in [("4.5", "5.5", 6), ("0.1234", "0.2468", 12), ("1", "4", 2),
-                                       ("0.00012345", "0.00023456", 5), ("100", "100.5", 3), ("0.01", "0.02", 12)]]
+                                       ("0.00012345", "0.00023456", 5), ("100", "100.5", 3), ("0.01", "0.02", 12),
+                                       ("1", "2", 20), ("4", "6", 20)]]
 out["gridLevelRefusals"] = {k: refuse(f) for k, f in {
-    "oneCell": lambda: sw.grid_levels("1", "2", 1), "thirteen": lambda: sw.grid_levels("1", "2", 13),
+    "oneCell": lambda: sw.grid_levels("1", "2", 1), "tooMany": lambda: sw.grid_levels("1", "2", 21),
     "upsideDown": lambda: sw.grid_levels("2", "1", 6), "collapse": lambda: sw.grid_levels("1", "1.001", 12)}.items()}
 
 
@@ -196,6 +198,7 @@ GRID_IN = {
     "allBuy": ("USDC_ALGO", ("4.5", "5.5", 4), 2_000_000, "6"),
     "allSell": ("USDC_ALGO", ("4.5", "5.5", 4), 2_000_000, "4.4"),
     "onTheLine": ("USDC_ALGO", ("4", "6", 4), 2_000_000, "5"),
+    "usdcAlgo20": ("USDC_ALGO", ("4", "6", 20), 20_000_000, "5"),
 }
 PAIRS = {"USDC_ALGO": USDC_ALGO, "ODD": ODD}
 
@@ -261,6 +264,60 @@ cases["collectNothing"] = {"before": before, "group": [txn(t) for t in sw.collec
 st0 = existing()
 st0.busy = {b"kp" + bytes(8)}
 cases["collectKeeperPolicy"] = {"refusal": refuse(lambda: sw.collect_grid_profit(SP, OWNER, st0, USDC_ALGO))}
+
+place("placeGrid20", "usdcAlgo20", existing())
+
+# ── resize by an edge (b352036): extend, place the extension, remove cells ──
+g6 = grid("usdcAlgo6")
+step = sw.grid_step(g6.levels)
+qin = g6.cells[0].quote_in
+ext_in = {"up2": (g6.levels[-1], 2, "up"), "down3": (g6.levels[0], 3, "down"), "up1": (g6.levels[-1], 1, "up")}
+out["extend"] = {"from": "usdcAlgo6", "step": str(step), "quoteIn": qin, "now": "5.0", "cases": {}}
+for k, (edge, n, side) in ext_in.items():
+    lv = sw.extend_levels(edge, step, n, side)
+    o = sw.extend_grid(USDC_ALGO, lv, qin, "5.0", existing=6)
+    out["extend"]["cases"][k] = {"edge": fr(edge), "k": n, "side": side, "levels": [fr(x) for x in lv], "order": gorder(o)}
+out["extendRefusals"] = {k: refuse(f) for k, f in {
+    "zero": lambda: sw.extend_levels(g6.levels[-1], step, 0, "up"),
+    "badSide": lambda: sw.extend_levels(g6.levels[-1], step, 1, "sideways"),
+    "flatStep": lambda: sw.extend_levels(g6.levels[-1], Decimal(1), 1, "up"),
+    "overCap": lambda: sw.extend_grid(USDC_ALGO, sw.extend_levels(g6.levels[-1], step, 2, "up"), qin, "5.0", existing=19),
+    "noQuote": lambda: sw.extend_grid(USDC_ALGO, sw.extend_levels(g6.levels[-1], step, 1, "up"), 0, "5.0"),
+}.items()}
+
+order0, st0, sid0 = place("_tmp", "usdcAlgo6", existing())
+del cases["_tmp"]
+before = state(st0)
+ext = sw.extend_grid(USDC_ALGO, sw.extend_levels(g6.levels[-1], step, 2, "up"), qin, "5.0", existing=6)
+groups, sid, rules = sw.place_grid_groups(SP, OWNER, st0, ext, existing_sid=sid0, next_rule=6)
+cases["placeGridExtend"] = {"extend": "up2", "before": before, "groups": [[txn(t) for t in g] for g in groups],
+                            "sid": sid, "ruleIds": rules, "state": state(st0), "existingSid": sid0, "nextRule": 6}
+
+for key, pick in [("removeTop2", lambda cs: cs[-2:]), ("removeBottom1", lambda cs: cs[:1]),
+                  ("removeMiddle", lambda cs: cs[2:4])]:
+    order, st0, sid = place("_tmp", "usdcAlgo6", existing())
+    del cases["_tmp"]
+    before = state(st0)
+    picked = pick(order.cells)
+    g = sw.remove_grid_cells(SP, OWNER, st0, sid, USDC_ALGO, picked, order.cells)
+    cases[key] = {"order": "usdcAlgo6", "sid": sid, "grid": [gcell(c) for c in order.cells],
+                  "cells": [gcell(c) for c in picked], "before": before, "group": [txn(t) for t in g], "state": state(st0)}
+order, st0, sid = place("_tmp", "usdcAlgo6", existing())
+del cases["_tmp"]
+o20, st20, sid20 = place("_tmp", "usdcAlgo20", existing())
+del cases["_tmp"]
+foreign = sw.GridCell(0, 1, 1, 1, rule_id=99)
+out["removeRefusals"] = {"sid": sid, "grid": [gcell(c) for c in order.cells], "sid20": sid20,
+                         "grid20": [gcell(c) for c in o20.cells], "before20": state(st20), "messages": {k: refuse(f) for k, f in {
+    "empty": lambda: sw.remove_grid_cells(SP, OWNER, st0, sid, USDC_ALGO, [], order.cells),
+    "duplicate": lambda: sw.remove_grid_cells(SP, OWNER, st0, sid, USDC_ALGO, [order.cells[0], order.cells[0]], order.cells),
+    "foreign": lambda: sw.remove_grid_cells(SP, OWNER, st0, sid, USDC_ALGO, [foreign], order.cells),
+    "everyCell": lambda: sw.remove_grid_cells(SP, OWNER, st0, sid, USDC_ALGO, order.cells, order.cells),
+    "tooMany": lambda: sw.remove_grid_cells(SP, OWNER, st20, sid20, USDC_ALGO, o20.cells[:14], o20.cells),
+}.items()}}
+
+out["cellLevels"] = {k: [[fr(x) for x in sw.cell_levels(PAIRS[GRID_IN[k][0]], c)] for c in grid(k).cells]
+                     for k in ("usdcAlgo6", "odd12", "usdcAlgo20")}
 
 out["onboardingGrid"] = {k: sw.onboarding_cost_grid(grid(k)) for k in ("usdcAlgo6", "odd12")}
 
