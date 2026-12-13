@@ -4823,6 +4823,515 @@
     ]
    }
   },
+  "cancelGridFarmPolicy": {
+   "order": "usdcAlgo6",
+   "sid": 3,
+   "cells": [
+    {
+     "side": 0,
+     "quoteIn": 500000,
+     "baseAmt": 111112,
+     "quoteOut": 517005,
+     "low": [
+      "9",
+      "2"
+     ],
+     "high": [
+      "4653",
+      "1000"
+     ],
+     "ruleId": 0
+    },
+    {
+     "side": 0,
+     "quoteIn": 500000,
+     "baseAmt": 107458,
+     "quoteOut": 516981,
+     "low": [
+      "4653",
+      "1000"
+     ],
+     "high": [
+      "4811",
+      "1000"
+     ],
+     "ruleId": 1
+    },
+    {
+     "side": 0,
+     "quoteIn": 500000,
+     "baseAmt": 103929,
+     "quoteOut": 517047,
+     "low": [
+      "4811",
+      "1000"
+     ],
+     "high": [
+      "199",
+      "40"
+     ],
+     "ruleId": 2
+    },
+    {
+     "side": 0,
+     "quoteIn": 500000,
+     "baseAmt": 100503,
+     "quoteOut": 516988,
+     "low": [
+      "199",
+      "40"
+     ],
+     "high": [
+      "643",
+      "125"
+     ],
+     "ruleId": 3
+    },
+    {
+     "side": 1,
+     "quoteIn": 500000,
+     "baseAmt": 97201,
+     "quoteOut": 517013,
+     "low": [
+      "643",
+      "125"
+     ],
+     "high": [
+      "5319",
+      "1000"
+     ],
+     "ruleId": 4
+    },
+    {
+     "side": 1,
+     "quoteIn": 500000,
+     "baseAmt": 94003,
+     "quoteOut": 517017,
+     "low": [
+      "5319",
+      "1000"
+     ],
+     "high": [
+      "11",
+      "2"
+     ],
+     "ruleId": 5
+    }
+   ],
+   "sweepFree": null,
+   "before": {
+    "app": 777,
+    "algo": 5012345,
+    "minBalance": 866000,
+    "committed": {
+     "0": 2250000,
+     "31566704": 191204
+    },
+    "cmBoxes": [
+     0,
+     31566704
+    ],
+    "opted": [
+     31566704
+    ],
+    "assets": {
+     "31566704": 195525
+    },
+    "gasLocked": 250000,
+    "hasGasBox": true,
+    "nextSid": 4,
+    "routerAuto": false,
+    "isNew": false,
+    "openSids": [
+     3
+    ],
+    "profitRouting": true,
+    "profitSids": [
+     3
+    ]
+   },
+   "group": [
+    {
+     "type": "appl",
+     "sender": "BEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEURVP5F4",
+     "fee": 1000,
+     "note": "",
+     "app": 777,
+     "args": [
+      "c5fb8201",
+      "0000000000000003",
+      "0030000000000000000000000000000000010000000000000002000000000000000300000000000000040000000000000005"
+     ],
+     "boxes": [
+      [
+       0,
+       "730000000000000003"
+      ],
+      [
+       0,
+       "73700000000000000003"
+      ],
+      [
+       0,
+       "666c0000000000000003"
+      ],
+      [
+       0,
+       "737200000000000000030000000000000000"
+      ],
+      [
+       0,
+       "737200000000000000030000000000000001"
+      ],
+      [
+       0,
+       "737200000000000000030000000000000002"
+      ],
+      [
+       0,
+       "737200000000000000030000000000000003"
+      ]
+     ],
+     "apps": [],
+     "assets": [
+      31566704
+     ]
+    },
+    {
+     "type": "appl",
+     "sender": "BEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEURVP5F4",
+     "fee": 2000,
+     "note": "",
+     "app": 777,
+     "args": [
+      "e3aeb25c",
+      "0000000001e1ab70",
+      "000000000002fbc5"
+     ],
+     "boxes": [
+      [
+       0,
+       "737200000000000000030000000000000004"
+      ],
+      [
+       0,
+       "737200000000000000030000000000000005"
+      ],
+      [
+       0,
+       "636d0000000000000000"
+      ],
+      [
+       0,
+       "636d0000000001e1ab70"
+      ]
+     ],
+     "apps": [],
+     "assets": []
+    },
+    {
+     "type": "appl",
+     "sender": "BEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEURVP5F4",
+     "fee": 2000,
+     "note": "",
+     "app": 777,
+     "args": [
+      "e3aeb25c",
+      "0000000000000000",
+      "00000000003fa90d"
+     ],
+     "boxes": [],
+     "apps": [],
+     "assets": []
+    }
+   ],
+   "state": {
+    "app": 777,
+    "algo": 840300,
+    "minBalance": 590300,
+    "committed": {
+     "0": 250000,
+     "31566704": 0
+    },
+    "cmBoxes": [
+     0
+    ],
+    "opted": [
+     31566704
+    ],
+    "assets": {
+     "31566704": 0
+    },
+    "gasLocked": 250000,
+    "hasGasBox": true,
+    "nextSid": 4,
+    "routerAuto": false,
+    "isNew": false,
+    "openSids": [],
+    "profitRouting": true,
+    "profitSids": []
+   },
+   "policies": [
+    "666d00000000d82be8da",
+    "6b700000000000000002"
+   ],
+   "freePolicies": []
+  },
+  "cancelGridGasPolicy": {
+   "order": "usdcAlgo6",
+   "sid": 3,
+   "cells": [
+    {
+     "side": 0,
+     "quoteIn": 500000,
+     "baseAmt": 111112,
+     "quoteOut": 517005,
+     "low": [
+      "9",
+      "2"
+     ],
+     "high": [
+      "4653",
+      "1000"
+     ],
+     "ruleId": 0
+    },
+    {
+     "side": 0,
+     "quoteIn": 500000,
+     "baseAmt": 107458,
+     "quoteOut": 516981,
+     "low": [
+      "4653",
+      "1000"
+     ],
+     "high": [
+      "4811",
+      "1000"
+     ],
+     "ruleId": 1
+    },
+    {
+     "side": 0,
+     "quoteIn": 500000,
+     "baseAmt": 103929,
+     "quoteOut": 517047,
+     "low": [
+      "4811",
+      "1000"
+     ],
+     "high": [
+      "199",
+      "40"
+     ],
+     "ruleId": 2
+    },
+    {
+     "side": 0,
+     "quoteIn": 500000,
+     "baseAmt": 100503,
+     "quoteOut": 516988,
+     "low": [
+      "199",
+      "40"
+     ],
+     "high": [
+      "643",
+      "125"
+     ],
+     "ruleId": 3
+    },
+    {
+     "side": 1,
+     "quoteIn": 500000,
+     "baseAmt": 97201,
+     "quoteOut": 517013,
+     "low": [
+      "643",
+      "125"
+     ],
+     "high": [
+      "5319",
+      "1000"
+     ],
+     "ruleId": 4
+    },
+    {
+     "side": 1,
+     "quoteIn": 500000,
+     "baseAmt": 94003,
+     "quoteOut": 517017,
+     "low": [
+      "5319",
+      "1000"
+     ],
+     "high": [
+      "11",
+      "2"
+     ],
+     "ruleId": 5
+    }
+   ],
+   "sweepFree": null,
+   "before": {
+    "app": 777,
+    "algo": 5012345,
+    "minBalance": 866000,
+    "committed": {
+     "0": 2250000,
+     "31566704": 191204
+    },
+    "cmBoxes": [
+     0,
+     31566704
+    ],
+    "opted": [
+     31566704
+    ],
+    "assets": {
+     "31566704": 195525
+    },
+    "gasLocked": 250000,
+    "hasGasBox": true,
+    "nextSid": 4,
+    "routerAuto": false,
+    "isNew": false,
+    "openSids": [
+     3
+    ],
+    "profitRouting": true,
+    "profitSids": [
+     3
+    ]
+   },
+   "group": [
+    {
+     "type": "appl",
+     "sender": "BEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEURVP5F4",
+     "fee": 1000,
+     "note": "",
+     "app": 777,
+     "args": [
+      "c5fb8201",
+      "0000000000000003",
+      "0030000000000000000000000000000000010000000000000002000000000000000300000000000000040000000000000005"
+     ],
+     "boxes": [
+      [
+       0,
+       "730000000000000003"
+      ],
+      [
+       0,
+       "73700000000000000003"
+      ],
+      [
+       0,
+       "666c0000000000000003"
+      ],
+      [
+       0,
+       "737200000000000000030000000000000000"
+      ],
+      [
+       0,
+       "737200000000000000030000000000000001"
+      ],
+      [
+       0,
+       "737200000000000000030000000000000002"
+      ],
+      [
+       0,
+       "737200000000000000030000000000000003"
+      ]
+     ],
+     "apps": [],
+     "assets": [
+      31566704
+     ]
+    },
+    {
+     "type": "appl",
+     "sender": "BEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEURVP5F4",
+     "fee": 2000,
+     "note": "",
+     "app": 777,
+     "args": [
+      "e3aeb25c",
+      "0000000001e1ab70",
+      "000000000002eae4"
+     ],
+     "boxes": [
+      [
+       0,
+       "737200000000000000030000000000000004"
+      ],
+      [
+       0,
+       "737200000000000000030000000000000005"
+      ],
+      [
+       0,
+       "636d0000000000000000"
+      ],
+      [
+       0,
+       "636d0000000001e1ab70"
+      ]
+     ],
+     "apps": [],
+     "assets": []
+    },
+    {
+     "type": "appl",
+     "sender": "BEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEURVP5F4",
+     "fee": 2000,
+     "note": "",
+     "app": 777,
+     "args": [
+      "e3aeb25c",
+      "0000000000000000",
+      "000000000022b974"
+     ],
+     "boxes": [],
+     "apps": [],
+     "assets": []
+    }
+   ],
+   "state": {
+    "app": 777,
+    "algo": 2736645,
+    "minBalance": 590300,
+    "committed": {
+     "0": 250000,
+     "31566704": 0
+    },
+    "cmBoxes": [
+     0
+    ],
+    "opted": [
+     31566704
+    ],
+    "assets": {
+     "31566704": 4321
+    },
+    "gasLocked": 250000,
+    "hasGasBox": true,
+    "nextSid": 4,
+    "routerAuto": false,
+    "isNew": false,
+    "openSids": [],
+    "profitRouting": true,
+    "profitSids": []
+   },
+   "policies": [
+    "6b700000000000000001"
+   ],
+   "freePolicies": [
+    "6b700000000000000001"
+   ]
+  },
   "collectGrid": {
    "before": {
     "app": 777,
@@ -5008,7 +5517,123 @@
    }
   },
   "collectKeeperPolicy": {
-   "refusal": "a keeper policy may draw on free balance: collect on the passport site"
+   "refusal": "a gas top-up or loan-rescue policy may draw on free balance: collect on the passport site"
+  },
+  "collectFarmPolicy": {
+   "before": {
+    "app": 777,
+    "algo": 5123456,
+    "minBalance": 600000,
+    "committed": {
+     "0": 100000,
+     "31566704": 0
+    },
+    "cmBoxes": [
+     0,
+     31566704
+    ],
+    "opted": [
+     31566704
+    ],
+    "assets": {
+     "31566704": 7900
+    },
+    "gasLocked": 100000,
+    "hasGasBox": true,
+    "nextSid": 3,
+    "routerAuto": false,
+    "isNew": false,
+    "openSids": [
+     1,
+     2
+    ],
+    "profitRouting": true,
+    "profitSids": [
+     1,
+     2
+    ]
+   },
+   "policies": [
+    "666d00000000d82be8da",
+    "6b700000000000000002"
+   ],
+   "freePolicies": [],
+   "group": [
+    {
+     "type": "appl",
+     "sender": "BEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEURVP5F4",
+     "fee": 2000,
+     "note": "",
+     "app": 777,
+     "args": [
+      "e3aeb25c",
+      "0000000001e1ab70",
+      "0000000000001edc"
+     ],
+     "boxes": [
+      [
+       0,
+       "636d0000000001e1ab70"
+      ],
+      [
+       0,
+       "636d0000000000000000"
+      ]
+     ],
+     "apps": [],
+     "assets": [
+      31566704
+     ]
+    },
+    {
+     "type": "appl",
+     "sender": "BEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEURVP5F4",
+     "fee": 2000,
+     "note": "",
+     "app": 777,
+     "args": [
+      "e3aeb25c",
+      "0000000000000000",
+      "0000000000437f20"
+     ],
+     "boxes": [],
+     "apps": [],
+     "assets": []
+    }
+   ],
+   "state": {
+    "app": 777,
+    "algo": 700000,
+    "minBalance": 600000,
+    "committed": {
+     "0": 100000,
+     "31566704": 0
+    },
+    "cmBoxes": [
+     0,
+     31566704
+    ],
+    "opted": [
+     31566704
+    ],
+    "assets": {
+     "31566704": 0
+    },
+    "gasLocked": 100000,
+    "hasGasBox": true,
+    "nextSid": 3,
+    "routerAuto": false,
+    "isNew": false,
+    "openSids": [
+     1,
+     2
+    ],
+    "profitRouting": true,
+    "profitSids": [
+     1,
+     2
+    ]
+   }
   },
   "placeGrid20": {
    "order": "usdcAlgo20",

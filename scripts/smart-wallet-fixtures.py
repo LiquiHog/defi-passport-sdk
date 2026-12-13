@@ -239,16 +239,25 @@ cases["setupGrid"] = {"order": "usdcAlgo2", "app": 777, "version": 2_000_000, "l
                       "groups": [[txn(t) for t in g] for g in groups], "sid": sid, "ruleIds": rules, "state": state(st1)}
 
 # cancel all, from the state right after placing: another strategy open (gas stays), idle (gas back), no sweep
-for key, kw, sweep in [("cancelGrid", {}, None), ("cancelGridIdle", {"open_sids": set()}, None),
-                       ("cancelGridNoSweep", {}, False)]:
+# ce23a05: a farm policy (kind 3) keeps the gas reserve but still sweeps; a gas top-up policy (kind 1) does not sweep
+KP1, KP2, FM = b"kp" + (1).to_bytes(8, "big"), b"kp" + (2).to_bytes(8, "big"), b"fm" + (3626756314).to_bytes(8, "big")
+hexes = lambda xs: sorted(x.hex() for x in xs)
+for key, kw, sweep, pol in [("cancelGrid", {}, None, None), ("cancelGridIdle", {"open_sids": set()}, None, None),
+                            ("cancelGridNoSweep", {}, False, None),
+                            ("cancelGridFarmPolicy", {"open_sids": set()}, None, ({KP2, FM}, set())),
+                            ("cancelGridGasPolicy", {"open_sids": set()}, None, ({KP1}, {KP1}))]:
     order, st0, sid = place("_tmp", "usdcAlgo6", existing(**kw))
     del cases["_tmp"]
+    if pol:
+        st0.busy, st0.free_policies = set(pol[0]), set(pol[1])
     st0.assets[31566704] = st0.assets.get(31566704, 0) + 4_321      # earned spread: free USDC
     st0.algo += 12_345                                                # and free ALGO
     before = state(st0)
     g = sw.cancel_grid_group(SP, OWNER, st0, sid, USDC_ALGO, order.cells, sweep_free=sweep)
     cases[key] = {"order": "usdcAlgo6", "sid": sid, "cells": [gcell(c) for c in order.cells], "sweepFree": sweep,
                   "before": before, "group": [txn(t) for t in g], "state": state(st0)}
+    if pol:
+        cases[key].update(policies=hexes(pol[0]), freePolicies=hexes(pol[1]))
 
 # collect: free spread waiting in the wallet
 st0 = existing(algo=5_000_000 + 123_456, assets={31566704: 10 + 7_890})
@@ -262,8 +271,13 @@ before = state(st0)
 cases["collectNothing"] = {"before": before, "group": [txn(t) for t in sw.collect_grid_profit(SP, OWNER, st0, USDC_ALGO)],
                            "state": state(st0)}
 st0 = existing()
-st0.busy = {b"kp" + bytes(8)}
+st0.busy = st0.free_policies = {b"kp" + bytes(8)}
 cases["collectKeeperPolicy"] = {"refusal": refuse(lambda: sw.collect_grid_profit(SP, OWNER, st0, USDC_ALGO))}
+st0 = existing(algo=5_000_000 + 123_456, assets={31566704: 10 + 7_890})
+st0.busy, st0.free_policies = {KP2, FM}, set()          # farm policy + joined farm only: Collect goes ahead
+before = state(st0)
+cases["collectFarmPolicy"] = {"before": before, "policies": hexes(st0.busy), "freePolicies": [],
+                              "group": [txn(t) for t in sw.collect_grid_profit(SP, OWNER, st0, USDC_ALGO)], "state": state(st0)}
 
 place("placeGrid20", "usdcAlgo20", existing())
 

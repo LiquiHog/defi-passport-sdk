@@ -47,7 +47,7 @@ import { BOX, RuleType, UNLIMITED_REFUND_BUDGET } from './constants.js';
 import { depositAlgo } from './deposit.js';
 import { gridTail, limitTail, readU64, schedTail } from './encode.js';
 import { linkGroup } from './create.js';
-import { setRouterAuto } from './keeper-policy.js';
+import { PolicyDest, setRouterAuto } from './keeper-policy.js';
 import { lock, optIn, optOut, unlock, withdraw } from './manage.js';
 import { arc2, parseNote } from './note.js';
 import { addRule, closeStrategyGroup, openStrategy, refundReserveRefs, removeRule, setProfit, strategyName } from './strategy.js';
@@ -80,6 +80,7 @@ const RATE_ALL = 10_000n;
 export const ROUTER_V3 = 3687031461n;
 
 const TXT = new TextEncoder();
+const KP_HEX = read.hex(TXT.encode('kp'));
 const ACCOUNT_MIN = 100_000n;
 const OPTIN_MBR = 100_000n;
 /** What creating the wallet locks in the creator's account until it is destroyed (1.884 ALGO). */
@@ -332,6 +333,14 @@ export interface WalletState {
    * share and `tidyGroup` refuses. Not in the reference (passport site review, 2026-12-08).
    */
   policies?: Set<string> | undefined;
+  /**
+   * The keeper policies among `policies` that may SPEND FREE BALANCE: gas top-up (`PolicyDest.Gas`) and loan rescue (`PolicyDest.Rule`)
+   * draw on their sources. A farm policy (`PolicyDest.Farm`, 2.1.1) never does: farm_keep converts or stakes only what that same
+   * call claimed, and its gas comes from the reserve. So a farm policy keeps the gas reserve locked (it is in `policies`)
+   * but does not stop `collectGridProfit` or a grid cancel's sweep. `walletStateFrom` always fills it; absent (a
+   * hand-built state) counts every `kp` box in `policies` as one that may spend free balance. Since 0.15.0.
+   */
+  freePolicies?: Set<string> | undefined;
   /** The elected gas token, if any: `add_rule` then also reads its `p` box. */
   gasAsset?: bigint | undefined;
   /**
@@ -400,6 +409,7 @@ export function walletStateFrom(a: {
   const profitSids = new Set<bigint>();
   st.profitSids = profitSids;
   const busy = ['kp', BOX.farm, BOX.loan].map((x) => read.hex(TXT.encode(x)));
+  st.freePolicies = new Set();
   for (const [name, raw] of a.boxes) {
     if (name.startsWith(cmHex) && name.length === 20) {
       const asset = BigInt('0x' + name.slice(4));
@@ -407,7 +417,11 @@ export function walletStateFrom(a: {
       st.committed.set(asset, readU64(raw, 0));
     } else if (name.startsWith(sHex) && name.length === 18) st.openSids.add(BigInt('0x' + name.slice(2)));
     else if (name.startsWith(spHex) && name.length === 20) profitSids.add(BigInt('0x' + name.slice(4)));
-    else if (name.length === 20 && busy.some((b) => name.startsWith(b))) (st.policies ??= new Set()).add(name);
+    else if (name.length === 20 && busy.some((b) => name.startsWith(b))) {
+      (st.policies ??= new Set()).add(name);
+      // the kind is the u64 at offset 0; a value too short to read one counts as able to spend free balance
+      if (name.startsWith(KP_HEX) && !(raw.length >= 8 && readU64(raw, 0) === BigInt(PolicyDest.Farm))) st.freePolicies.add(name);
+    }
   }
   const p0 = a.boxes.get(read.hex(TXT.encode(BOX.position)) + '0000000000000000');
   if (p0) { st.hasGasBox = true; st.gasLocked = readU64(p0, 24); }
@@ -924,12 +938,14 @@ function cloneState(st: WalletState): WalletState {
   return {
     ...st, committed: new Map(st.committed), cmBoxes: new Set(st.cmBoxes), opted: new Set(st.opted), assets: new Map(st.assets),
     openSids: new Set(st.openSids), policies: st.policies ? new Set(st.policies) : undefined,
+    freePolicies: st.freePolicies ? new Set(st.freePolicies) : undefined,
     profitSids: st.profitSids ? new Set(st.profitSids) : undefined,
   };
 }
 
-const KP_HEX = read.hex(TXT.encode('kp'));
-const hasKeeperPolicy = (st: WalletState): boolean => [...(st.policies ?? [])].some((n) => n.startsWith(KP_HEX));
+/** A gas top-up or loan-rescue policy may draw on free balance (see `WalletState.freePolicies`). */
+const spendsFree = (st: WalletState): boolean =>
+  st.freePolicies ? st.freePolicies.size > 0 : [...(st.policies ?? [])].some((n) => n.startsWith(KP_HEX));
 
 const ownerOptinTxn = (ctx: PassportCtx, asset: Num): Transaction => makeAssetTransferTxnWithSuggestedParamsFromObject({
   sender: ctx.owner, receiver: ctx.owner, assetIndex: BigInt(asset), amount: 0n, suggestedParams: ctx.params,
@@ -1070,8 +1086,8 @@ export async function readGrid(algod: Algodv2, app: Num, sid: Num): Promise<Grid
  * when the passport is then idle) the shared gas reserve. `cells` from `readGrid` at build time.
  *
  * Withdrawn: base = what the sell cells hold, quote = what the buy cells hold, PLUS (`sweepFree`) all FREE base and
- * quote, the cycles' spread. Default: sweep unless the passport has a keeper policy (`kp` box), which may draw on free
- * balance. A fill between build and send changes what each cell holds; the exact withdraw then exceeds free and the
+ * quote, the cycles' spread. Default: sweep unless the passport has a gas top-up or loan-rescue policy
+ * (`freePolicies`), which may draw on free balance; a farm policy does not stop the sweep. A fill between build and send changes what each cell holds; the exact withdraw then exceeds free and the
  * WHOLE group reverts: re-read and rebuild. A `cm` box left at zero is not deleted by a close: `tidyGroup` does that.
  */
 export function cancelGridGroup(
@@ -1079,7 +1095,7 @@ export function cancelGridGroup(
   a: { sid: Num; pair: Pair; cells: readonly GridCell[]; sweepFree?: boolean },
 ): Group {
   const ctx = ctxOf(c, st), sid = BigInt(a.sid), base = BigInt(a.pair.base), quote = BigInt(a.pair.quote);
-  const sweep = a.sweepFree ?? !hasKeeperPolicy(st);
+  const sweep = a.sweepFree ?? !spendsFree(st);
   const mb0 = st.minBalance;
   const held = new Map<bigint, bigint>([
     [base, a.cells.reduce((s, x) => s + (x.side === 1 ? x.baseAmt : 0n), 0n)],
@@ -1165,13 +1181,14 @@ export function gridProfit(st: WalletState, pair: Pair): Map<bigint, bigint> {
 /**
  * The Collect button: withdraw ALL free base and quote in one approval, touching nothing committed. Returns [] when
  * there is nothing to collect. A fill between build and send only adds to free balance, so it cannot make this revert.
- * Throws (unless `force`) while the passport has a keeper policy (`kp` box): a gas top-up or loan rescue may draw on
- * free balance, so send the owner to the passport site. `ownerOptin`: assets the owner must opt into first.
+ * Throws (unless `force`) while the passport has a gas top-up or loan-rescue policy (`freePolicies`): those may draw
+ * on free balance, so send the owner to the passport site. A farm policy does not block: it spends only what it claimed
+ * in the same call. `ownerOptin`: assets the owner must opt into first.
  */
 export function collectGridProfit(
   c: Omit<PassportCtx, 'passport'>, st: WalletState, a: { pair: Pair; ownerOptin?: readonly Num[]; force?: boolean },
 ): Group {
-  if (!a.force && hasKeeperPolicy(st)) throw new RangeError('a keeper policy may draw on free balance: collect on the passport site');
+  if (!a.force && spendsFree(st)) throw new RangeError('a gas top-up or loan-rescue policy may draw on free balance: collect on the passport site');
   const ctx = ctxOf(c, st), optins = a.ownerOptin ?? [];
   const txns: Transaction[] = optins.map((x) => ownerOptinTxn(ctx, x));
   for (const [asset, amt] of gridProfit(st, a.pair)) {

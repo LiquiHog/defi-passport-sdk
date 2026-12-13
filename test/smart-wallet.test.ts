@@ -282,8 +282,24 @@ test('walletStateFrom reads open strategies, committed funds, the gas box and th
   assert.equal(st.isNew, false);
   assert.equal(st.gasAsset, 31566704n);
   assert.equal(st.policies?.size, 3);
+  assert.deepEqual([...st.freePolicies!], [name('kp', 1)], 'kind 0 is not a farm policy: it counts');
   assert.equal(sw.idle(st), false);
   assert.equal(sw.free(st, 0), 2_000_000n - 500_000n - 175_000n);
+});
+
+test('walletStateFrom: a farm keeper policy (kind 3) keeps the reserve but is not a free-balance policy; gas (kind 1) is', () => {
+  const u = (n: number) => { const b = new Uint8Array(8); new DataView(b.buffer).setBigUint64(0, BigInt(n)); return b; };
+  const name = (p: string, k: number) => hex(new Uint8Array([...new TextEncoder().encode(p), ...u(k)]));
+  const kp = (kind: number) => { const v = new Uint8Array(160); v.set(u(kind), 0); return v; };
+  const base = { app: 9, amount: 2_000_000, minBalance: 500_000, holdings: [], globals: { order_count: 1n } };
+  const farmOnly = sw.walletStateFrom({ ...base, boxes: new Map([[name('kp', 2), kp(3)], [name('fm', 3626756314), new Uint8Array(0)]]) });
+  assert.equal(farmOnly.policies?.size, 2);
+  assert.equal(farmOnly.freePolicies?.size, 0);
+  assert.equal(sw.idle(farmOnly), false);
+  const both = sw.walletStateFrom({ ...base, boxes: new Map([[name('kp', 1), kp(1)], [name('kp', 2), kp(3)]]) });
+  assert.deepEqual([...both.freePolicies!], [name('kp', 1)]);
+  const short = sw.walletStateFrom({ ...base, boxes: new Map([[name('kp', 4), new Uint8Array(4)]]) });
+  assert.equal(short.freePolicies?.size, 1, 'unreadable kind counts as able to spend free balance');
 });
 
 test('openStrategy writes the src marker next to the name, and only when given', async () => {
@@ -364,9 +380,10 @@ test('setupGridGroups: link, then the grid, match the reference', () => {
   assert.deepEqual(out.ruleIds.map(Number), c.ruleIds);
 });
 
-for (const key of ['cancelGrid', 'cancelGridIdle', 'cancelGridNoSweep']) {
+for (const key of ['cancelGrid', 'cancelGridIdle', 'cancelGridNoSweep', 'cancelGridFarmPolicy', 'cancelGridGasPolicy']) {
   test(`grid cancel-all (${key}) matches the reference`, () => {
     const c = F.cases[key], st = stateFrom(c.before);
+    if (c.policies) { st.policies = new Set(c.policies); st.freePolicies = new Set(c.freePolicies); }
     const g = sw.cancelGridGroup(C, st, { sid: c.sid, pair: USDC_ALGO, cells: c.cells.map(cellOut), ...(c.sweepFree === null ? {} : { sweepFree: c.sweepFree }) });
     sameGroup(g, c.group, key, { pooled: true });
     assert.ok(g.length <= 16);
@@ -389,6 +406,15 @@ test('gridProfit and collectGridProfit match the reference; nothing free → [];
   // a farm or loan (not a keeper policy) does not block collecting
   const st4 = stateFrom(c.before); st4.policies = new Set(['666d0000000000000001']);
   assert.ok(sw.collectGridProfit(C, st4, { pair: USDC_ALGO }).length > 0);
+  // a farm keeper policy (kind 3) does not block either: same withdraws as with no policy (ce23a05)
+  const f = F.cases.collectFarmPolicy, st5 = stateFrom(f.before);
+  st5.policies = new Set(f.policies); st5.freePolicies = new Set(f.freePolicies);
+  sameGroup(sw.collectGridProfit(C, st5, { pair: USDC_ALGO }), f.group, 'collectFarmPolicy', { pooled: true });
+  assert.deepEqual(stateOut(st5), f.state);
+  assert.equal(sw.idle(st5), false);
+  // a gas top-up policy listed in freePolicies refuses
+  const st6 = stateFrom(f.before); st6.policies = new Set(['6b700000000000000001']); st6.freePolicies = new Set(st6.policies);
+  assert.throws(() => sw.collectGridProfit(C, st6, { pair: USDC_ALGO }), { message: F.cases.collectKeeperPolicy.refusal });
 });
 
 test('first-run costs of a grid match the reference', () => {
